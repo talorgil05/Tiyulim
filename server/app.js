@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { hashPassword, verifyPassword, dummyVerify, newToken, tokenHash, randomPassword, AttemptLimiter } from './auth.js';
-import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, canManageUsers, roleKeysOf } from './constants.js';
+import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, canManageUsers, roleKeysOf, isHQ } from './constants.js';
 import { normalizeName, isValidName, NAME_TAKEN_MSG } from './names.js';
 import { currentWeek } from './week.js';
 import { registerUploads } from './uploads.js';
@@ -244,7 +244,8 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   };
   const PUBLIC = 'public';
   const ANY = null;
-  const ADMIN = ['admin'];
+  const ADMIN = ['admin'];          // the final approval — the מג״ד only
+  const HQ = (u) => isHQ(u);         // מג״ד or לשכה: see everything, edit past weeks
   const { uploadsOf } = registerUploads({ route, db, HttpError, bad, conflict, notFound, nowIso, clock, changed, companyKey });
   /** Who may assign permissions: the מג״ד, and the קשר״ג (everything except מג״ד). */
   const USER_MANAGERS = (u) => canManageUsers(u);
@@ -494,7 +495,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
    * Editing a week (the מג״ד): mark a missing row as signed in his own name. It shows as "סומן ע״י המג״ד".
    * He can take back his own marks, but never an officer's signature.
    */
-  route('POST', '/api/rounds/:id/mark', ADMIN, async ({ user, params, body }) => {
+  route('POST', '/api/rounds/:id/mark', HQ, async ({ user, params, body }) => {
     const c = companyKey(body.company);
     const it = ITEM[body.item];
     if (!it) throw bad('שורה לא קיימת', 'item');
@@ -509,7 +510,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     return { ok: true };
   });
 
-  route('POST', '/api/rounds/:id/unmark', ADMIN, async ({ params, body }) => {
+  route('POST', '/api/rounds/:id/unmark', HQ, async ({ params, body }) => {
     const c = companyKey(body.company);
     if (!ITEM[body.item]) throw bad('שורה לא קיימת', 'item');
     await db.tx(async (t) => {
@@ -527,7 +528,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   });
 
   /** Reopen a past week for the officers (they can sign in it late), or lock it again. */
-  route('POST', '/api/rounds/:id/reopen', ADMIN, async ({ params, body }) => {
+  route('POST', '/api/rounds/:id/reopen', HQ, async ({ params, body }) => {
     const r = await db.get('SELECT * FROM rounds WHERE id = ?', Number(params.id));
     if (!r) throw notFound('השבוע לא נמצא');
     if (r.status === 'open') throw conflict('זה הטופס של השבוע הנוכחי — הוא כבר פתוח', 'current_week');
@@ -536,14 +537,14 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     return { round: roundView(await db.get('SELECT * FROM rounds WHERE id = ?', r.id)) };
   });
 
-  route('GET', '/api/rounds', ADMIN, async () => {
+  route('GET', '/api/rounds', HQ, async () => {
     await ensureCurrentRound();
     const rows = await db.all('SELECT * FROM rounds ORDER BY number DESC');
     const counts = await db.all('SELECT round_id, COUNT(*) AS n FROM approvals GROUP BY round_id');
     return { rounds: rows.map((r) => ({ ...roundView(r), approved: counts.find((c) => c.round_id === r.id)?.n || 0, total: COMPANIES.length })) };
   });
 
-  route('GET', '/api/rounds/:id', ADMIN, async ({ user, params }) => {
+  route('GET', '/api/rounds/:id', HQ, async ({ user, params }) => {
     const r = await db.get('SELECT * FROM rounds WHERE id = ?', Number(params.id));
     if (!r) throw notFound('הסבב לא נמצא');
     return { round: roundView(r), forms: await withUploads(user, r.id, await forms(r.id, COMPANIES)) };
@@ -579,7 +580,11 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
         const noAdmin = () => new HttpError(403, 'רק מג״ד יכול לתת או לשנות הרשאת מג״ד', 'admin_only');
         if (body.kind === 'admin' || u.kind === 'admin') throw noAdmin();
         if (u.id === user.id) throw new HttpError(403, 'את ההרשאה שלך יכול לשנות רק המג״ד', 'self');
-        if (body.active !== undefined) throw forbidden();
+        if (user.kind !== 'office') {
+          // תקשוב: no לשכה (it would give more than he has), no turning accounts on/off
+          if (body.kind === 'office' || u.kind === 'office') throw new HttpError(403, 'רק המג״ד או הלשכה יכולים לתת או לשנות הרשאת לשכה', 'office_only');
+          if (body.active !== undefined) throw forbidden();
+        }
       }
       if (body.kind !== undefined) {
         const kind = KINDS.includes(body.kind) ? body.kind : null;
@@ -613,6 +618,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   /** The קשר״ג may reset passwords and delete users too — but never a מג״ד's account. */
   const guardManagerTarget = (user, u) => {
     if (user.kind !== 'admin' && u.kind === 'admin') throw new HttpError(403, 'רק מג״ד יכול לטפל בחשבון של מג״ד', 'admin_only');
+    if (!isHQ(user) && u.kind === 'office') throw new HttpError(403, 'רק המג״ד או הלשכה יכולים לטפל בחשבון של לשכה', 'office_only');
   };
 
   route('POST', '/api/users/:id/reset-password', USER_MANAGERS, async ({ user, params }) => {

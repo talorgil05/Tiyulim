@@ -2,7 +2,7 @@
 // constants.js) — e.g. נוהל דרך המלך, צילומי רכבים. For tracking only: they don't block the final approval.
 // Who sees them: the company (its own), the מג״ד (all), and the officer of the item's area (e.g. רכב → צילומי רכבים).
 // The file data is removed after KEEP_DAYS; the record stays, showing that the file was removed.
-import { COMPANIES, UPLOADS, UPLOAD, roleKeysOf } from './constants.js';
+import { COMPANIES, UPLOADS, UPLOAD, roleKeysOf, isHQ } from './constants.js';
 
 export const KEEP_DAYS = 60;
 const MAX_FILES = 10;                   // per item, company and week
@@ -12,7 +12,7 @@ const IMAGE_SIG = { 'image/jpeg': [0xff, 0xd8], 'image/png': [0x89, 0x50, 0x4e, 
 
 /** The upload items this user may see for a company. */
 export function visibleUploads(user, company) {
-  if (user.kind === 'admin') return UPLOADS;
+  if (isHQ(user)) return UPLOADS;
   if (user.kind === 'company') return user.company_key === company ? UPLOADS : [];
   if (user.kind === 'officer') { const mine = roleKeysOf(user); return UPLOADS.filter((u) => mine.includes(u.owner)); }
   return [];
@@ -61,7 +61,7 @@ export function registerUploads({ route, db, HttpError, bad, conflict, notFound,
     }
     const r = await db.get('SELECT * FROM rounds WHERE id = ?', Number(roundId));
     if (!r) throw notFound('השבוע לא נמצא');
-    if (user.kind !== 'admin' && r.status !== 'open' && !r.reopened) throw conflict('השבוע הזה נעול', 'week_locked');
+    if (!isHQ(user) && r.status !== 'open' && !r.reopened) throw conflict('השבוע הזה נעול', 'week_locked');
     return r;
   }
 
@@ -70,7 +70,7 @@ export function registerUploads({ route, db, HttpError, bad, conflict, notFound,
     const c = companyKey(body.company);
     const u = UPLOAD[body.item];
     if (!u) throw bad('פריט לא קיים', 'item');
-    if (!(user.kind === 'admin' || (user.kind === 'company' && user.company_key === c))) throw new HttpError(403, 'רק הפלוגה יכולה להעלות קבצים לטופס שלה', 'forbidden');
+    if (!(isHQ(user) || (user.kind === 'company' && user.company_key === c))) throw new HttpError(403, 'רק הפלוגה יכולה להעלות קבצים לטופס שלה', 'forbidden');
     const { name, mime, data } = body.file || {};
     if (typeof data !== 'string' || typeof mime !== 'string') throw bad('לא נבחר קובץ', 'file');
     const buf = Buffer.from(data, 'base64');
@@ -102,7 +102,7 @@ export function registerUploads({ route, db, HttpError, bad, conflict, notFound,
   route('POST', '/api/uploads/:id/delete', ANY, async ({ user, params }) => {
     const f = await db.get('SELECT * FROM week_files WHERE id = ? AND deleted_at IS NULL', Number(params.id));
     if (!f) throw notFound('הקובץ לא נמצא');
-    if (user.kind !== 'admin') {
+    if (!isHQ(user)) {
       if (!(user.kind === 'company' && user.company_key === f.company_key)) throw new HttpError(403, 'אין לך הרשאה למחוק את הקובץ', 'forbidden');
       await uploadRound(user, f.round_id);   // only while that week is open
     }

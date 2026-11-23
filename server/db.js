@@ -11,13 +11,16 @@ CREATE TABLE IF NOT EXISTS ${name} (
   full_name TEXT NOT NULL UNIQUE COLLATE NOCASE,
   phone TEXT NOT NULL DEFAULT '' CHECK (phone = '' OR (length(phone) = 10 AND phone NOT GLOB '*[^0-9]*')),
   password_hash TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('admin','officer','company','pending')),
+  kind TEXT NOT NULL CHECK (kind IN ('admin','office','officer','company','pending')),
   role_key TEXT,
   company_key TEXT,
   active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   created_at TEXT NOT NULL,
   onboarded_at TEXT,
   deleted_at TEXT,
+  req_kind TEXT,
+  req_roles TEXT,
+  req_company TEXT,
   CHECK ((kind = 'officer') = (role_key IS NOT NULL)),
   CHECK ((kind = 'company') = (company_key IS NOT NULL))
 );`;
@@ -202,6 +205,37 @@ async function migrateWeeksV4(db) {
   }
 }
 
+/**
+ * v7: a new permission, "לשכה" (kind 'office'): everything the מג״ד has except the final approval.
+ * The kind is checked in the users table, so the table is rebuilt (same create-copy-drop-rename as v2),
+ * keeping every row and column.
+ */
+async function migrateOfficeV7(db, client) {
+  const row = await db.get(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'`);
+  if (!row || row.sql.includes("'office'")) return;
+  console.log('[migration] v7: הרשאת לשכה');
+  const have = (await db.all('PRAGMA table_info(users)')).map((c) => c.name);
+  const want = ['id', 'full_name', 'phone', 'password_hash', 'kind', 'role_key', 'company_key', 'active', 'created_at', 'onboarded_at', 'deleted_at', 'req_kind', 'req_roles', 'req_company'];
+  const cols = want.filter((c) => have.includes(c)).join(', ');
+  try {
+    await client.executeMultiple(`
+      PRAGMA foreign_keys = OFF;
+      BEGIN;
+      DROP TABLE IF EXISTS users_new;
+      ${USERS_TABLE('users_new')}
+      INSERT INTO users_new (${cols}) SELECT ${cols} FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+      COMMIT;
+      PRAGMA foreign_keys = ON;
+    `);
+  } catch (e) {
+    try { await client.execute('ROLLBACK'); } catch { /* not in a transaction */ }
+    try { await client.execute('PRAGMA foreign_keys = ON'); } catch { /* ignore */ }
+    throw e;
+  }
+}
+
 function runRebuild(client) {
   return client.executeMultiple(`
     PRAGMA foreign_keys = OFF;
@@ -289,6 +323,8 @@ export async function openDb(dbUrl, authToken) {
   await migrateAreasV3(db, client);
   await db.exec(SCHEMA);   // recreates the triggers that were dropped with the old users table
   await migrateWeeksV4(db);
+  await migrateOfficeV7(db, client);
+  await db.exec(SCHEMA);   // (again: the rebuild drops the users triggers)
   // every officer's main area is also in user_roles (accounts from before several areas existed)
   await db.run(`INSERT OR IGNORE INTO user_roles (user_id, role_key)
     SELECT id, role_key FROM users WHERE kind = 'officer' AND role_key IS NOT NULL`);

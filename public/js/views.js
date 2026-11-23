@@ -5,7 +5,7 @@ import { openInstallGuide, installed } from './install.js';
 
 export const kindText = (u) => u.kind === 'officer' ? u.role_label
   : u.kind === 'company' ? coName(u.company_key)
-  : u.kind === 'admin' ? 'מג״ד' : 'ממתין לשיוך';
+  : u.kind === 'admin' ? 'מג״ד' : u.kind === 'office' ? 'לשכה' : 'ממתין לשיוך';
 
 const formError = (f, m) => { const b = f.querySelector('.form-error'); b.textContent = m; b.hidden = !m; if (m) b.setAttribute('role', 'alert'); };
 
@@ -19,8 +19,10 @@ export async function renderUsers(ctx) {
   const { meta } = ctx;
   const me = ctx.user;
   // the תקשוב officer manages permissions too — everything except מג״ד, and not the מג״ד's accounts or his own
+  // מג״ד: everything. לשכה: everything except מג״ד (accounts and the permission). תקשוב: also not לשכה, no on/off.
   const isAdmin = me.kind === 'admin';
-  const canEdit = (u) => isAdmin || (u.kind !== 'admin' && u.id !== me.id);
+  const isOffice = me.kind === 'office';
+  const canEdit = (u) => isAdmin || (u.kind !== 'admin' && u.id !== me.id && (isOffice || u.kind !== 'office'));
   const active = users.filter((u) => u.active);
   const pending = active.filter((u) => u.kind === 'pending');
   const missRoles = meta.roles.filter((r) => !active.some((u) => (u.role_keys || []).includes(r.key))).map((r) => r.label);
@@ -33,7 +35,7 @@ export async function renderUsers(ctx) {
       <span class="muted">${active.length} פעילים${pending.length ? ` · <b style="color:var(--orange-ink)">${pending.length} ממתינים לשיוך</b>` : ''}</span>
     </div>
     <p class="small muted" style="margin-top:-.4rem">כל מי שנרשם מופיע כאן כ״ממתין לשיוך״. לוחצים <b>שינוי הרשאה</b> ומשייכים לתפקיד או לפלוגה${isAdmin
-      ? ' — או נותנים הרשאת מג״ד.' : '. אפשר גם לאפס סיסמה ולמחוק משתמש. הרשאת מג״ד, חשבונות של מג״ד והשבתה — רק אצל המג״ד.'}</p>
+      ? ' — או נותנים הרשאת מג״ד או לשכה.' : isOffice ? ' — או נותנים הרשאת לשכה. הרשאת מג״ד וחשבונות של מג״ד — רק אצל המג״ד.' : '. אפשר גם לאפס סיסמה ולמחוק משתמש. הרשאות מג״ד ולשכה והשבתה — רק אצל המג״ד והלשכה.'}</p>
     ${miss.length ? `<div class="missing"><b>עדיין בלי חשבון פעיל:</b> ${miss.map(esc).join(' · ')}</div>` : ''}
     <div class="field"><label class="sr-only" for="u-q">חיפוש</label>
       <input type="search" id="u-q" placeholder="חיפוש לפי שם, טלפון, תפקיד או פלוגה" value="${esc(query)}"></div>
@@ -53,7 +55,7 @@ export async function renderUsers(ctx) {
         <div class="btn-row">
           ${u.request && u.active && canEdit(u) ? '<button type="button" class="btn btn-sm btn-ok-solid" data-approve-req>✓ אישור הבקשה</button>' : ''}
           ${canEdit(u) ? '<button type="button" class="btn btn-sm btn-primary" data-perm>שינוי הרשאה</button>' : ''}
-          ${isAdmin && u.id !== me.id ? `<button type="button" class="btn btn-sm ${u.active ? 'btn-danger' : ''}" data-toggle>${u.active ? 'השבתה' : 'הפעלה'}</button>` : ''}
+          ${(isAdmin || (isOffice && canEdit(u))) && u.id !== me.id ? `<button type="button" class="btn btn-sm ${u.active ? 'btn-danger' : ''}" data-toggle>${u.active ? 'השבתה' : 'הפעלה'}</button>` : ''}
           ${canEdit(u) ? '<button type="button" class="btn btn-sm" data-reset>איפוס סיסמה</button>' : ''}
           ${canEdit(u) && u.id !== me.id ? '<button type="button" class="btn btn-sm btn-danger" data-delete>מחיקה</button>' : ''}
         </div>
@@ -83,6 +85,7 @@ export async function renderUsers(ctx) {
           ${opt('officer', 'קצין מטה', 'חותם לפלוגות בשם התחום — אפשר לסמן כמה תחומים', `<div class="area-pick" id="p-roles">${meta.roles.map((r) => `<label class="area-chk"><input type="checkbox" value="${esc(r.key)}" ${(u.role_keys || []).includes(r.key) ? 'checked' : ''}><span>${esc(r.label)}</span></label>`).join('')}</div>`)}
           ${opt('company', 'משתמש פלוגתי', 'צופה בטופס של הפלוגה שלו בלבד', sel('p-co', meta.companies.map((c) => [c, coName(c)]), u.company_key, 'בחרו פלוגה…'))}
           ${isAdmin ? opt('admin', 'מג״ד', 'כל ההרשאות: אישור סופי, היסטוריה, משתמשים') : ''}
+          ${isAdmin || isOffice ? opt('office', 'לשכה', 'כמו מג״ד בלי אישור סופי: רואה הכול, עורך שבועות קודמים, מנהל משתמשים') : ''}
           ${opt('pending', 'ללא הרשאה', 'ממתין לשיוך — לא רואה ולא חותם')}
         </fieldset></form>`,
       foot: '<button type="button" class="btn" data-close>ביטול</button><button type="submit" form="perm-form" class="btn btn-primary">שמירה</button>',

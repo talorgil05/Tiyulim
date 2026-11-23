@@ -462,6 +462,49 @@ test('weekly uploads: the company uploads, the מג״ד and the matching officer
   assert.equal((await companies['ב'].get('/api/state')).data.form.uploads.find((u) => u.key === 'cars').count, 1);
 });
 
+test('לשכה: everything the מג״ד has except the final approval', async () => {
+  const office = client();
+  await office.post('/api/auth/register', { full_name: 'לשכת המג״ד', phone: nextPhone(), password: PW, ...AS_CO });
+  const officeId = await idOf('לשכת המג״ד');
+  // only מג״ד / לשכה give לשכה — not תקשוב
+  assert.equal((await officers.tikshuv.patch(`/api/users/${officeId}`, { kind: 'office' })).data.code, 'office_only');
+  const given = await admin.patch(`/api/users/${officeId}`, { kind: 'office' });
+  assert.equal(given.status, 200);
+  assert.equal(given.data.user.kind_label, 'לשכה');
+  assert.equal(given.data.user.can_manage_users, true);
+
+  // sees everything: all forms, all uploads, history, a past week
+  const st = (await office.get('/api/state')).data;
+  assert.equal(st.forms.length, COMPANIES.length);
+  assert.equal(st.forms.find((f) => f.company === 'ב').uploads.length, 5);
+  const hist = (await office.get('/api/rounds')).data.rounds;
+  const w47 = hist.find((r) => r.week === 47);
+  assert.equal((await office.get(`/api/rounds/${w47.id}`)).status, 200);
+  // edits past weeks
+  assert.equal((await office.post(`/api/rounds/${w47.id}/mark`, { company: 'ג', item: 'rechev.1' })).status, 200);
+  assert.equal((await office.post(`/api/rounds/${w47.id}/reopen`, { open: true })).status, 200);
+  assert.equal((await office.post(`/api/rounds/${w47.id}/reopen`, { open: false })).status, 200);
+  // but never the final approval
+  assert.equal((await office.post('/api/approve', { company: 'ב' })).status, 403);
+  assert.equal((await office.post('/api/approve/cancel', { company: 'א', round_id: w47.id })).status, 403);
+
+  // users: approves requests, turns accounts off/on, gives לשכה — never מג״ד, never touches a מג״ד
+  const newbie = client();
+  await newbie.post('/api/auth/register', { full_name: 'מבקש חדש', phone: nextPhone(), password: PW, request_kind: 'company', company_key: 'ד' });
+  const nid = await idOf('מבקש חדש');
+  assert.equal((await office.patch(`/api/users/${nid}`, { kind: 'company', company_key: 'ד' })).status, 200);
+  assert.equal((await office.patch(`/api/users/${nid}`, { active: false })).status, 200);
+  assert.equal((await office.patch(`/api/users/${nid}`, { active: true })).status, 200);
+  assert.equal((await office.patch(`/api/users/${nid}`, { kind: 'office' })).status, 200);
+  assert.equal((await office.patch(`/api/users/${nid}`, { kind: 'admin' })).data.code, 'admin_only');
+  const magad = await idOf('סא״ל ישראל');
+  assert.equal((await office.patch(`/api/users/${magad}`, { active: false })).data.code, 'admin_only');
+  assert.equal((await office.post(`/api/users/${magad}/reset-password`)).data.code, 'admin_only');
+  // תקשוב can't take over a לשכה account
+  assert.equal((await officers.tikshuv.post(`/api/users/${nid}/reset-password`)).data.code, 'office_only');
+  assert.equal((await officers.tikshuv.post(`/api/users/${nid}/delete`, { confirm_name: 'מבקש חדש' })).data.code, 'office_only');
+});
+
 test('profile: name and phone; password change logs out other sessions', async () => {
   const other = client();
   await other.post('/api/auth/login', { full_name: 'קצין קל״ג', password: PW });

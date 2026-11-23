@@ -66,7 +66,8 @@ if (splash && !document.documentElement.classList.contains('no-splash') && !matc
 
 // An officer gets one "חתימות <area>" tab per area he holds (e.g. חתימות תקשוב, חתימות הדרכה).
 const signTabs = () => (me.kind === 'officer' ? (me.role_keys || []).map((k) => `sign-${k}`) : []);
-const TABS = () => (me.kind === 'admin' ? ['round', 'users', 'history', 'profile']
+const isHQ = () => me.kind === 'admin' || me.kind === 'office';   // מג״ד or לשכה
+const TABS = () => (isHQ() ? ['round', 'users', 'history', 'profile']
   : me.kind === 'officer' ? [...signTabs(), ...(me.can_manage_users ? ['users'] : []), 'profile'] : ['round', 'profile']);
 const homeTab = () => (me.kind === 'officer' && signTabs().length ? signTabs()[0] : 'round');
 const isRoundTab = (t) => t === 'round' || t.startsWith('sign-');
@@ -74,7 +75,7 @@ let officerWeek = null;   // officer: a past week the מג״ד reopened, chosen 
 let editData = null;      // מג״ד: the past week being edited
 function tabFromHash() {
   const t = location.hash.replace('#/', '') || homeTab();
-  if (me.kind === 'admin' && /^edit-\d+$/.test(t)) return t;
+  if (isHQ() && /^edit-\d+$/.test(t)) return t;
   return TABS().includes(t) ? t : homeTab();
 }
 window.addEventListener('hashchange', () => { if (!me) return; const t = tabFromHash(); if (t !== tab) { tab = t; show(); } });
@@ -261,7 +262,7 @@ async function renderLogin(mode = 'login') {
 // ---------- shell ----------
 function shell(content) {
   const sub = kindText(me);
-  const tabList = me.kind === 'admin' ? [['round', 'השבוע'], ['users', 'משתמשים'], ['history', 'היסטוריה']]
+  const tabList = isHQ() ? [['round', 'השבוע'], ['users', 'משתמשים'], ['history', 'היסטוריה']]
     : me.kind === 'officer' ? [...(me.role_keys || []).map((k) => [`sign-${k}`, `חתימות ${roleLabel(k)}`]), ...(me.can_manage_users ? [['users', 'משתמשים']] : [])]
     : null;
   const tabs = tabList ? `
@@ -531,6 +532,10 @@ function renderAdmin() {
 
 /** Final approval, or cancelling it (any week). */
 function approveBox(f) {
+  if (me.kind !== 'admin') {
+    const txt = f.status === 'approved' ? '✓ הטופס אושר על ידי המג״ד' : f.status === 'awaiting_approval' ? 'כל השורות נחתמו — ממתין לאישור המג״ד' : 'האישור הסופי — אצל המג״ד בלבד';
+    return `<div class="approve-box"><span class="muted small">${txt}</span></div>`;
+  }
   if (f.status === 'approved') {
     return `<div class="approve-box"><button type="button" class="btn btn-danger" data-unapprove>ביטול האישור</button></div>`;
   }

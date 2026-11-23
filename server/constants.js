@@ -50,10 +50,12 @@ export const LEGACY_ROLE_MAP = { rechev: 'rechev', lag: 'lag', kambatz: 'kambatz
 export const USER_MANAGER_ROLE = 'tikshuv';
 /** An officer may hold several areas (u.role_keys); role_key is the first of them. */
 export const roleKeysOf = (u) => (u?.kind === 'officer' ? (u.role_keys?.length ? u.role_keys : [u.role_key].filter(Boolean)) : []);
-export const canManageUsers = (u) => !!u && (u.kind === 'admin' || roleKeysOf(u).includes(USER_MANAGER_ROLE));
+// לשכה (kind 'office'): everything the מג״ד has — sees all, edits past weeks, manages users — except the final approval.
+export const isHQ = (u) => !!u && (u.kind === 'admin' || u.kind === 'office');
+export const canManageUsers = (u) => !!u && (isHQ(u) || roleKeysOf(u).includes(USER_MANAGER_ROLE));
 
-export const KINDS = ['admin', 'officer', 'company', 'pending'];
-export const KIND_LABEL = { admin: 'מנהל — מג״ד', officer: 'קצין מטה', company: 'משתמש פלוגתי', pending: 'ממתין לשיוך' };
+export const KINDS = ['admin', 'office', 'officer', 'company', 'pending'];
+export const KIND_LABEL = { admin: 'מנהל — מג״ד', office: 'לשכה', officer: 'קצין מטה', company: 'משתמש פלוגתי', pending: 'ממתין לשיוך' };
 
 // Weekly uploads: besides the signatures, every company uploads photos / PDF files for these items each week.
 // owner = the area whose officer sees them (the מג״ד sees all; the company sees its own).
