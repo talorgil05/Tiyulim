@@ -58,12 +58,11 @@ export const KINDS = ['admin', 'office', 'officer', 'company', 'pending'];
 export const KIND_LABEL = { admin: 'מנהל — מג״ד', office: 'לשכה', officer: 'קצין מטה', company: 'משתמש פלוגתי', pending: 'ממתין לשיוך' };
 
 // Weekly uploads: besides the signatures, every company uploads photos / PDF files for these items each week.
-// owner = the area whose officer sees them (the מג״ד sees all; the company sees its own).
+// owners = the areas whose officers see them (the מג״ד sees all; the company sees its own). An area that
+// applies only to some companies (קמב״ץ הכש״י / הכש״מ) sees only those companies' files.
+// Earlier items (derech, safety, klia, hadracha) were removed; their old files stay hidden.
 export const UPLOADS = [
-  { key: 'derech', label: 'נוהל דרך המלך', owner: 'samgad' },
-  { key: 'safety', label: 'מעקבי בטיחות', owner: 'samgad' },
-  { key: 'klia', label: 'מעקבי קליעה', owner: 'klia' },
-  { key: 'hadracha', label: 'מעקבי הדרכה', owner: 'hadracha' },
-  { key: 'cars', label: 'צילומי רכבים', owner: 'rechev' },
+  { key: 'cars', label: 'צילומי רכבים', owners: ['rechev'] },
+  { key: 'fire', label: 'צילומי זיכוי שטחי אש', owners: ['kambatz', 'kambatz_hachshi', 'kambatz_hachsham'] },
 ];
 export const UPLOAD = Object.fromEntries(UPLOADS.map((u) => [u.key, u]));

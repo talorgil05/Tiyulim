@@ -1,5 +1,4 @@
-// Weekly uploads (photos / PDF) shown inside a company's form: נוהל דרך המלך, מעקבי בטיחות, מעקבי קליעה,
-// מעקבי הדרכה, צילומי רכבים. The company uploads; the מג״ד and the officer of each item see them.
+// Weekly uploads (photos / PDF) shown inside a company's form: צילומי רכבים, צילומי זיכוי שטחי אש. The company uploads; the מג״ד and the officer of each item see them.
 import { api } from './api.js';
 import { esc, toast, confirmSheet } from './util.js';
 

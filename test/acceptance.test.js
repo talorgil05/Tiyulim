@@ -427,7 +427,7 @@ test('weekly uploads: the company uploads, the מג״ד and the matching officer
   const a1 = await up(companies['ב'], { company: 'ב', item: 'cars', file: { name: 'רכב 1.jpg', mime: 'image/jpeg', data: JPEG } });
   assert.equal(a1.status, 200, JSON.stringify(a1.data));
   assert.equal((await up(companies['ב'], { company: 'ב', item: 'cars', file: { name: 'רכב 2.jpg', mime: 'image/jpeg', data: JPEG } })).status, 200);
-  const p1 = await up(companies['ב'], { company: 'ב', item: 'klia', file: { name: 'מעקב.pdf', mime: 'application/pdf', data: PDF } });
+  const p1 = await up(companies['ב'], { company: 'ב', item: 'fire', file: { name: 'מעקב.pdf', mime: 'application/pdf', data: PDF } });
   assert.equal(p1.status, 200);
   // wrong type / fake content / another company / an officer: refused
   assert.equal((await up(companies['ב'], { company: 'ב', item: 'cars', file: { name: 'x.txt', mime: 'text/plain', data: PDF } })).data.code, 'file_type');
@@ -436,9 +436,9 @@ test('weekly uploads: the company uploads, the מג״ד and the matching officer
   assert.equal((await up(officers.lag, { company: 'ב', item: 'cars', file: { name: 'x.jpg', mime: 'image/jpeg', data: JPEG } })).status, 403);
   assert.equal((await up(companies['ב'], { company: 'ב', item: 'nope', file: { name: 'x.jpg', mime: 'image/jpeg', data: JPEG } })).data.code, 'item');
 
-  // the company sees all 5 items of its own form
+  // the company sees both items of its own form
   const mine = (await companies['ב'].get('/api/state')).data.form.uploads;
-  assert.deepEqual(mine.map((u) => [u.key, u.count]), [['derech', 0], ['safety', 0], ['klia', 1], ['hadracha', 0], ['cars', 2]]);
+  assert.deepEqual(mine.map((u) => [u.key, u.count]), [['cars', 2], ['fire', 1]]);
   // the מג״ד sees everything
   assert.equal((await admin.get('/api/state')).data.forms.find((f) => f.company === 'ב').uploads.find((u) => u.key === 'cars').count, 2);
   // the רכב officer sees only צילומי רכבים; קל״ג sees none
@@ -451,8 +451,11 @@ test('weekly uploads: the company uploads, the מג״ד and the matching officer
   assert.equal(await fileGet(companies['ב'], a1.data.id), 200);
   assert.equal(await fileGet(admin, a1.data.id), 200);
   assert.equal(await fileGet(officers.rechev, a1.data.id), 200);
-  assert.equal(await fileGet(officers.rechev, p1.data.id), 404);   // קליעה, not his
-  assert.equal(await fileGet(officers.klia, p1.data.id), 200);
+  assert.equal(await fileGet(officers.rechev, p1.data.id), 404);   // שטחי אש, not his
+  assert.equal(await fileGet(officers.kambatz, p1.data.id), 200);
+  assert.equal(await fileGet(officers.kambatz_hachshi, p1.data.id), 200);   // ב is a הכש״י company
+  assert.equal(await fileGet(officers.kambatz_hachsham, p1.data.id), 404);  // not his company
+  assert.equal(await fileGet(officers.klia, p1.data.id), 404);
   assert.equal(await fileGet(companies['ג'], a1.data.id), 404);
 
   // delete: the company (this week) or the מג״ד; not others
@@ -476,7 +479,7 @@ test('לשכה: everything the מג״ד has except the final approval', async ()
   // sees everything: all forms, all uploads, history, a past week
   const st = (await office.get('/api/state')).data;
   assert.equal(st.forms.length, COMPANIES.length);
-  assert.equal(st.forms.find((f) => f.company === 'ב').uploads.length, 5);
+  assert.equal(st.forms.find((f) => f.company === 'ב').uploads.length, 2);
   const hist = (await office.get('/api/rounds')).data.rounds;
   const w47 = hist.find((r) => r.week === 47);
   assert.equal((await office.get(`/api/rounds/${w47.id}`)).status, 200);
