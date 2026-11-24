@@ -435,18 +435,22 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
     const st = a.legacy && !a.signed_count
       ? `${yes('נחתם')} <span class="role-by">${esc(a.legacy.signer_name)} · ${esc(fmtStamp(a.legacy.signed_at))} (גרסה קודמת)</span>`
       : a.done ? yes('הושלם') : a.signed_count ? partial(a.signed_count, a.total) : no(`0/${a.total}`);
+    const missing = a.items.filter((it) => !it.signed);
+    const missBox = missing.length && !(a.legacy && !a.signed_count)
+      ? `<div class="area-missing"><b>חסר — ${missing.length === 1 ? 'סעיף אחד' : `${missing.length} סעיפים`}:</b><ul>${missing.map((it) => `<li>${esc(it.label)}</li>`).join('')}</ul></div>`
+      : '';
     const rows = a.items.map((it) => `
-      <li class="item-row ${it.signed ? 'signed' : ''}">
+      <li class="item-row ${it.signed ? 'signed' : 'unsigned'}">
         <span class="item-name">${esc(it.label)}</span>
         <span class="item-st">${it.signed
           ? `${yes(it.by_admin ? 'סומן ע״י המג״ד' : 'חתם')}<span class="role-by">${esc(it.signer_name)} · ${esc(fmtStamp(it.signed_at))}</span>`
-          : no('טרם חתם')}</span>
+          : no('חסר')}</span>
         ${edit && !it.signed ? `<button type="button" class="btn btn-sm no-print" data-mark="${esc(it.key)}">סמן כחתום</button>` : ''}
         ${edit && it.by_admin && f.status !== 'approved' ? `<button type="button" class="btn btn-sm btn-ghost no-print" data-unmark="${esc(it.key)}">בטל סימון</button>` : ''}
       </li>`).join('');
     return `<details class="area ${a.done ? 'done' : ''}" data-area="${esc(a.key)}" ${(openRound && !a.done && a.signed_count) || (edit && openAreas.has(a.key)) ? 'open' : ''}>
       <summary><span class="area-name">${esc(a.label)}</span><span class="area-st">${st}</span></summary>
-      <ul class="item-list">${rows}</ul></details>`;
+      ${missBox}<ul class="item-list">${rows}</ul></details>`;
   }).join('');
   const markFinal = f.status === 'approved' ? '<span class="mark yes" aria-hidden="true">✓</span>'
     : '<span class="mark wait" aria-hidden="true">…</span>';
@@ -461,7 +465,7 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
       <button type="button" class="btn btn-sm no-print" data-pdf data-company="${esc(f.company)}" data-name="${esc(`טופס טיולים - ${coName(f.company)}${round ? ` - ${weekName(round)}` : ''}`)}">⬇ הורדת PDF</button>
       <span class="count">${f.areas_done}/${f.areas_total} תחומים · ${f.signed_count}/${f.total} שורות</span></div>
     ${uploadsView(f.uploads, up)}
-    <p class="small muted" style="margin-top:.8rem">לחיצה על תחום מציגה את השורות שלו, מי חתם ומתי.</p>
+    <p class="small muted" style="margin-top:.8rem">לחיצה על תחום מציגה אילו סעיפים חסרים בו, ומי חתם על השאר ומתי.</p>
     <div class="areas">${areas}</div>
     <div class="final ${f.status}" role="status">${markFinal}<div>אישור מג״ד: ${FINAL_TEXT[f.status]}
       ${f.approval ? `<small>אושר על ידי ${esc(f.approval.approver_name)} · ${esc(fmtStamp(f.approval.approved_at))}</small>` : ''}</div></div>`;

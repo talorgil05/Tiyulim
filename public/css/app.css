@@ -357,6 +357,10 @@ a.who:hover { background: rgba(255,255,255,.1); }
 .area-name { flex: 1; font-weight: 800; }
 .area-st { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; font-weight: 700; font-size: .92rem; }
 .area .item-list { padding: 0 .6rem .6rem; }
+.item-row.unsigned { border-color: var(--orange); border-inline-start-width: 4px; }
+.area-missing { margin: 0 .6rem .5rem; padding: .55rem .8rem; border-radius: 12px; background: var(--orange-soft); border: 1.5px solid var(--orange); font-size: .95rem; }
+.area-missing ul { margin: .25rem 0 0; padding-inline-start: 1.2rem; }
+@media print { .area-missing { display: none; } }
 
 /* several areas per officer: checkbox grid in the permission sheet */
 .area-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .35rem; margin-top: .5rem; }

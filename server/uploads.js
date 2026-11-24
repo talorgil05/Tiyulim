@@ -1,6 +1,6 @@
 // Weekly uploads: each company uploads photos / PDF files for a few fixed items every week (UPLOADS in
-// constants.js): צילומי רכבים, צילומי זיכוי שטחי אש. For tracking only: they don't block the final approval.
-// Who sees them: the company (its own), the מג״ד (all), and the officer of the item's area (רכב → רכבים, קמב״ץ → שטחי אש).
+// constants.js): צילומי רכבים. For tracking only: they don't block the final approval.
+// Who sees them: the company (its own), the מג״ד (all), and the officer of the item's area (רכב → צילומי רכבים).
 // The file data is removed after KEEP_DAYS; the record stays, showing that the file was removed.
 import { COMPANIES, UPLOADS, UPLOAD, roleKeysOf, roleApplies, isHQ } from './constants.js';
 
