@@ -1,7 +1,7 @@
 // Staff areas ("תחום אחריות"), in the order they are shown everywhere. Every row of an area is its own
 // signature, per company and round. The keys are stored in the database: never change an existing key.
 // `only`: the area applies only to these companies (the two קמב״ץ areas of הכש״י / הכש״מ).
-export const HACHSHI = ['א', 'ב', 'ג', 'ד', 'עיט'];
+export const HACHSHI = ['א', 'ב', 'ג', 'ד', 'ה', 'עיט'];
 export const HACHSHAM = ['601', '603', '605', '607'];
 
 const area = (key, label, rows, only = null) => ({
@@ -36,7 +36,7 @@ export const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.key, r.label]))
 export const ITEM = Object.fromEntries(ROLES.flatMap((r) => r.items.map((it) => [it.key, { ...it, role_key: r.key }])));
 
 // Companies, in the order they are shown everywhere (the name is also the key).
-export const COMPANIES = ['א', 'ב', 'ג', 'ד', '601', '603', '605', '607', 'עיט', 'מפקדה'];
+export const COMPANIES = ['א', 'ב', 'ג', 'ד', 'ה', '601', '603', '605', '607', 'עיט', 'מפקדה'];
 
 /** The areas that sign for this company (the הכש״י / הכש״מ areas only for their own companies). */
 export const rolesFor = (company) => ROLES.filter((r) => !r.only || r.only.includes(company));
