@@ -107,6 +107,7 @@ async function show() {
 }
 const roleLabel = (k) => meta.roles.find((r) => r.key === k)?.label || k;
 
+let noteDraft = { key: null, text: '' };   // an officer's unsaved note survives the live refresh
 async function refresh() {
   state = await api.get(`/api/state${me.kind === 'officer' && officerWeek ? `?round=${officerWeek}` : ''}`);
   if (officerWeek && state.round?.id !== officerWeek) officerWeek = null;   // that week was locked again
@@ -360,7 +361,7 @@ function renderOfficer(areaKey) {
   const cur = companies.find((c) => c.company === selected);
   const list = companies.map((c) => `
     <button class="co ${c.applies ? '' : 'na'}" data-co="${esc(c.company)}" aria-current="${c.company === selected}">
-      <span class="co-name">${esc(coName(c.company))}</span>
+      <span class="co-name">${esc(coName(c.company))}${c.note ? ' <span class="note-badge" title="יש הערה">💬</span>' : ''}</span>
       <span class="co-st">${officerStatus(c)}</span>
     </button>`).join('');
   let body;
@@ -379,10 +380,21 @@ function renderOfficer(areaKey) {
     const all = cur.done
       ? '<button class="btn-sign done" disabled>חתמתי על הכל ✓</button>'
       : `<button class="btn-sign" data-sign-all ${open ? '' : 'disabled'}>${label}</button>`;
+    const dkey = `${area.key}|${cur.company}|${round?.id}`;
+    const noteText = noteDraft.key === dkey ? noteDraft.text : (cur.note?.text || '');
     body = `
       <p class="sign-count">${cur.signed_count}/${cur.total} שורות נחתמו</p>
       <ul class="item-list">${rows}</ul>
-      <div class="sign-all">${all}${open ? '' : '<p class="sign-meta">הטופס של השבוע הזה נסגר. טופס חדש ייפתח ביום שני ב־00:00</p>'}</div>`;
+      <div class="sign-all">${all}${open ? '' : '<p class="sign-meta">הטופס של השבוע הזה נסגר. טופס חדש ייפתח ביום שני ב־00:00</p>'}</div>
+      <div class="note-edit">
+        <label for="note-text"><b>💬 הערה ל${esc(coName(cur.company))}</b></label>
+        <textarea id="note-text" maxlength="300" rows="3" placeholder="למשל: עוד לא שלחתם דוח צ׳" ${open ? '' : 'disabled'}>${esc(noteText)}</textarea>
+        <div class="note-actions">
+          <button type="button" class="btn btn-sm btn-primary" data-note-save ${open ? '' : 'disabled'}>שמירת הערה</button>
+          ${cur.note ? `<button type="button" class="btn btn-sm btn-ghost" data-note-del ${open ? '' : 'disabled'}>מחיקת הערה</button>` : ''}
+        </div>
+        <p class="small muted">הפלוגה רואה את ההערה בטופס שלה. בשבוע הבא הטופס מתחיל בלי הערות.${cur.note ? ` נשמרה: ${esc(fmtStamp(cur.note.updated_at))}` : ''}</p>
+      </div>`;
   }
   const weeks = state.weeks || [];
   const chooser = weeks.length > 1 ? `<div class="week-pick" role="tablist" aria-label="באיזה שבוע לחתום">${weeks.map((w) => `
@@ -421,6 +433,20 @@ function renderOfficer(areaKey) {
     await refresh();
   };
   app.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', () => sign(b, { item: b.dataset.item }, 'נחתם ✓')));
+  const dkey = `${area.key}|${cur.company}|${round?.id}`;
+  const ta = app.querySelector('#note-text');
+  ta?.addEventListener('input', () => { noteDraft = { key: dkey, text: ta.value }; });
+  const saveNote = async (btn, text, okText) => {
+    btn.disabled = true;
+    try {
+      await api.post('/api/notes', { company: cur.company, role: area.key, text, ...(officerWeek ? { round_id: officerWeek } : {}) });
+      noteDraft = { key: null, text: '' };
+      toast(okText, 'ok');
+    } catch (ex) { toast(ex.message, 'error'); btn.disabled = false; return; }
+    await refresh();
+  };
+  app.querySelector('[data-note-save]')?.addEventListener('click', (e) => saveNote(e.currentTarget, ta.value, ta.value.trim() ? 'ההערה נשמרה ✓' : 'ההערה נמחקה'));
+  app.querySelector('[data-note-del]')?.addEventListener('click', (e) => saveNote(e.currentTarget, '', 'ההערה נמחקה'));
   app.querySelector('[data-sign-all]')?.addEventListener('click', (e) => sign(e.currentTarget, { role: area.key }, `כל השורות שלך ל${coName(cur.company)} נחתמו ✓`));
 }
 
@@ -439,6 +465,8 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
     const missBox = missing.length && !(a.legacy && !a.signed_count)
       ? `<div class="area-missing"><b>חסר — ${missing.length === 1 ? 'סעיף אחד' : `${missing.length} סעיפים`}:</b><ul>${missing.map((it) => `<li>${esc(it.label)}</li>`).join('')}</ul></div>`
       : '';
+    const noteBox = a.note ? noteView(a.note) : '';
+    const calls = a.done ? '' : callButtons(a);
     const rows = a.items.map((it) => `
       <li class="item-row ${it.signed ? 'signed' : 'unsigned'}">
         <span class="item-name">${esc(it.label)}</span>
@@ -449,8 +477,8 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
         ${edit && it.by_admin && f.status !== 'approved' ? `<button type="button" class="btn btn-sm btn-ghost no-print" data-unmark="${esc(it.key)}">בטל סימון</button>` : ''}
       </li>`).join('');
     return `<details class="area ${a.done ? 'done' : ''}" data-area="${esc(a.key)}" ${(openRound && !a.done && a.signed_count) || (edit && openAreas.has(a.key)) ? 'open' : ''}>
-      <summary><span class="area-name">${esc(a.label)}</span><span class="area-st">${st}</span></summary>
-      ${missBox}<ul class="item-list">${rows}</ul></details>`;
+      <summary><span class="area-name">${esc(a.label)}${a.note ? ' <span class="note-badge" title="יש הערה">💬</span>' : ''}</span><span class="area-st">${st}</span></summary>
+      ${noteBox}${missBox}${calls}<ul class="item-list">${rows}</ul></details>`;
   }).join('');
   const markFinal = f.status === 'approved' ? '<span class="mark yes" aria-hidden="true">✓</span>'
     : '<span class="mark wait" aria-hidden="true">…</span>';
@@ -464,11 +492,28 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
     <div class="form-head"><h1>${esc(coName(f.company))}</h1>
       <button type="button" class="btn btn-sm no-print" data-pdf data-company="${esc(f.company)}" data-name="${esc(`טופס טיולים - ${coName(f.company)}${round ? ` - ${weekName(round)}` : ''}`)}">⬇ הורדת PDF</button>
       <span class="count">${f.areas_done}/${f.areas_total} תחומים · ${f.signed_count}/${f.total} שורות</span></div>
+    ${notesSummary(f)}
     ${uploadsView(f.uploads, up)}
     <p class="small muted" style="margin-top:.8rem">לחיצה על תחום מציגה אילו סעיפים חסרים בו, ומי חתם על השאר ומתי.</p>
     <div class="areas">${areas}</div>
     <div class="final ${f.status}" role="status">${markFinal}<div>אישור מג״ד: ${FINAL_TEXT[f.status]}
       ${f.approval ? `<small>אושר על ידי ${esc(f.approval.approver_name)} · ${esc(fmtStamp(f.approval.approved_at))}</small>` : ''}</div></div>`;
+}
+
+/** A staff officer's note to the company. */
+function noteView(n) {
+  return `<div class="note-box" role="note"><b>💬 הערה מ${esc(n.author_name)}:</b> ${esc(n.text)}<small>${esc(fmtStamp(n.updated_at))}</small></div>`;
+}
+/** One-tap call to the officers of an area (their phone from their account). */
+function callButtons(a) {
+  if (!a.contacts?.length) return '<p class="small muted call-none no-print">אין קצין רשום לתחום הזה</p>';
+  return `<div class="calls no-print">${a.contacts.map((c) => `<a class="btn btn-sm call-btn" href="tel:${esc(c.phone)}">📞 התקשרות ל${esc(c.name)}</a>`).join('')}</div>`;
+}
+/** All the notes of a form at the top, so the company sees at once what is still expected of it. */
+function notesSummary(f) {
+  const list = f.areas.filter((a) => a.note);
+  if (!list.length) return '';
+  return `<div class="notes-sum"><b>💬 הערות מקציני המטה (${list.length})</b><ul>${list.map((a) => `<li><b>${esc(a.label)}:</b> ${esc(a.note.text)}</li>`).join('')}</ul></div>`;
 }
 
 /** "הורדת PDF": draws the form on A4 pages and downloads the file (see /js/pdf.js). */

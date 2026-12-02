@@ -551,3 +551,39 @@ test('deactivate, reset password, delete (history keeps the name)', async () => 
   // the name is free again
   assert.equal((await client().post('/api/auth/register', { full_name: 'קצין רכב', phone: nextPhone(), password: PW, ...AS_CO })).status, 200);
 });
+
+test('notes: an officer leaves a note for one company; the company sees it and can call the officer', async () => {
+  const note = (who, body) => who.post('/api/notes', body);
+  assert.equal((await note(officers.lag, { company: 'ב', role: 'lag', text: '  עוד לא שלחתם דוח צ׳  ' })).status, 200);
+  // the company sees it on the area, and only its own
+  const areaB = async () => (await companies['ב'].get('/api/state')).data.form.areas.find((a) => a.key === 'lag');
+  let lag = await areaB();
+  assert.equal(lag.note.text, 'עוד לא שלחתם דוח צ׳');
+  assert.equal(lag.note.author_name, 'קצין קל״ג');
+  assert.equal((await companies['ג'].get('/api/state')).data.form.areas.find((a) => a.key === 'lag').note, null);
+  // the officer sees his own note on that company
+  assert.equal((await officers.lag.get('/api/state')).data.areas[0].companies.find((c) => c.company === 'ב').note.text, 'עוד לא שלחתם דוח צ׳');
+  // call button: the officer's phone from his account; a deleted officer is not listed
+  assert.equal(lag.contacts.length, 1);
+  assert.equal(lag.contacts[0].name, 'קצין קל״ג');
+  assert.match(lag.contacts[0].phone, /^05\d{8}$/);
+  assert.equal((await companies['ב'].get('/api/state')).data.form.areas.find((a) => a.key === 'rechev').contacts.length, 0);
+  // only in his own area; not companies, not too long
+  assert.equal((await note(officers.mapam, { company: 'ב', role: 'lag', text: 'x' })).status, 403);
+  assert.equal((await note(companies['ב'], { company: 'ב', role: 'lag', text: 'x' })).status, 403);
+  assert.equal((await note(officers.lag, { company: 'ב', role: 'lag', text: 'x'.repeat(301) })).data.code, 'too_long');
+  assert.equal((await note(officers.kambatz_hachsham, { company: 'ב', role: 'kambatz_hachsham', text: 'x' })).data.code, 'not_relevant');
+  // edit replaces, empty deletes
+  await note(officers.lag, { company: 'ב', role: 'lag', text: 'נשאר רק דוח צ׳' });
+  assert.equal((await areaB()).note.text, 'נשאר רק דוח צ׳');
+  await note(officers.lag, { company: 'ב', role: 'lag', text: '' });
+  assert.equal((await areaB()).note, null);
+  // a new week starts with no notes; last week is locked for notes
+  await note(officers.lag, { company: 'ב', role: 'lag', text: 'דוח צ׳' });
+  const oldRound = (await admin.get('/api/state')).data.round.id;
+  at('2026-11-29T22:00:00Z');   // next Monday 00:00 in Israel
+  assert.equal((await areaB()).note, null);
+  assert.equal((await note(officers.lag, { company: 'ב', role: 'lag', text: 'x', round_id: oldRound })).data.code, 'week_locked');
+  const old = (await admin.get(`/api/rounds/${oldRound}`)).data;
+  assert.equal(old.forms.find((f) => f.company === 'ב').areas.find((a) => a.key === 'lag').note.text, 'דוח צ׳');   // kept in history
+});

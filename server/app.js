@@ -200,9 +200,30 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
    * (signed or not, by whom and when), plus the מג״ד's approval. Rounds from before the rows existed
    * have one "<area>.legacy" signature per area instead; they are shown as `legacy` on the area.
    */
+  /** The officers of every area, for the call button: { [area]: [{ name, phone }] } (active, with a phone). */
+  async function contactsByArea() {
+    const rows = await db.all(`SELECT u.full_name AS name, u.phone, COALESCE(ur.role_key, u.role_key) AS role_key
+      FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id
+      WHERE u.kind = 'officer' AND u.active = 1 AND u.deleted_at IS NULL AND u.phone <> ''
+      ORDER BY u.full_name`);
+    const out = {};
+    for (const r of rows) {
+      if (!r.role_key) continue;
+      const list = (out[r.role_key] ||= []);
+      if (!list.some((x) => x.phone === r.phone)) list.push({ name: r.name, phone: r.phone });
+    }
+    return out;
+  }
+  const noteOf = (notes, c, role) => {
+    const n = notes.find((x) => x.company_key === c && x.role_key === role);
+    return n ? { text: n.text, author_name: n.author_name, updated_at: n.updated_at } : null;
+  };
+
   async function forms(roundId, companies) {
     const sigs = roundId ? await db.all('SELECT * FROM signatures WHERE round_id = ?', roundId) : [];
     const apps = roundId ? await db.all('SELECT * FROM approvals WHERE round_id = ?', roundId) : [];
+    const notes = roundId ? await db.all('SELECT * FROM notes WHERE round_id = ?', roundId) : [];
+    const contacts = await contactsByArea();
     return companies.map((c) => {
       const mine = sigs.filter((x) => x.company_key === c);
       const areas = rolesFor(c).map((r) => {
@@ -215,6 +236,8 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
         return {
           key: r.key, label: r.label, items, signed_count: signed, total: items.length, done: signed === items.length,
           legacy: old ? { signer_name: old.signer_name, signed_at: old.signed_at } : null,
+          contacts: contacts[r.key] || [],
+          note: noteOf(notes, c, r.key),
         };
       });
       const a = apps.find((x) => x.company_key === c);
@@ -381,7 +404,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
       const companiesOf = (key) => all.map((f) => {
         const mine = f.areas.find((x) => x.key === key);
         if (!mine) return { company: f.company, applies: false, items: [], signed_count: 0, total: 0, done: false };
-        return { company: f.company, applies: true, items: mine.items, signed_count: mine.signed_count, total: mine.total, done: mine.done };
+        return { company: f.company, applies: true, items: mine.items, signed_count: mine.signed_count, total: mine.total, done: mine.done, note: mine.note };
       });
       const areas = roleKeysOf(user).map((key) => ({ key, label: ROLE_LABEL[key], companies: companiesOf(key) }));
       return { round, weeks: officerWeeks, areas, companies: areas[0]?.companies ?? [], uploads: await uploadsOf(user, r?.id, COMPANIES) };
@@ -422,6 +445,32 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     });
     await changed();
     return { ok: true, signed: signedKeys.length, items: signedKeys, undo_seconds: UNDO_SECONDS };
+  });
+
+  /**
+   * A staff officer's note to one company in one of his areas, for this week's form (or a reopened week):
+   * { company, role, text, round_id? }. Empty text removes the note. The company sees it in its form.
+   */
+  route('POST', '/api/notes', ['officer'], async ({ user, body }) => {
+    const c = companyKey(body.company);
+    const mine = roleKeysOf(user);
+    const role = body.role ?? (mine.length === 1 ? mine[0] : undefined);
+    if (role === undefined) throw bad('יש לבחור תחום', 'role');
+    roleKey(role);
+    if (!mine.includes(role)) throw new HttpError(403, 'אפשר לכתוב הערה רק בתחומים שלך', 'wrong_role');
+    if (!roleApplies(role, c)) throw conflict('התחום הזה לא רלוונטי לפלוגה הזו', 'not_relevant');
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (text.length > 300) throw bad('ההערה ארוכה מדי (עד 300 תווים)', 'too_long');
+    await ensureCurrentRound();
+    await db.tx(async (t) => {
+      const r = await signableRound(t, body.round_id);
+      if (!text) await t.run('DELETE FROM notes WHERE round_id = ? AND company_key = ? AND role_key = ?', r.id, c, role);
+      else await t.run(`INSERT INTO notes (round_id, company_key, role_key, text, user_id, author_name, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (round_id, company_key, role_key) DO UPDATE SET text = excluded.text, user_id = excluded.user_id,
+        author_name = excluded.author_name, updated_at = excluded.updated_at`, r.id, c, role, text, user.id, user.full_name, nowIso());
+    });
+    await changed();
+    return { ok: true, note: text || null };
   });
 
   /**

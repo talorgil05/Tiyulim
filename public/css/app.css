@@ -361,6 +361,17 @@ a.who:hover { background: rgba(255,255,255,.1); }
 .area-missing { margin: 0 .6rem .5rem; padding: .55rem .8rem; border-radius: 12px; background: var(--orange-soft); border: 1.5px solid var(--orange); font-size: .95rem; }
 .area-missing ul { margin: .25rem 0 0; padding-inline-start: 1.2rem; }
 @media print { .area-missing { display: none; } }
+.note-box { margin: 0 .6rem .5rem; padding: .55rem .8rem; border-radius: 12px; background: var(--navy-soft); border: 1.5px solid var(--navy); font-size: .95rem; }
+.note-box small { display: block; color: var(--muted, #667); font-size: .8rem; margin-top: .2rem; }
+.note-badge { font-size: .85em; }
+.calls { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 .6rem .5rem; }
+.call-btn { text-decoration: none; }
+.call-none { margin: 0 .9rem .5rem; }
+.notes-sum { margin: .8rem 0; padding: .7rem .9rem; border-radius: 12px; background: var(--navy-soft); border: 1.5px solid var(--navy); }
+.notes-sum ul { margin: .3rem 0 0; padding-inline-start: 1.2rem; }
+.note-edit { margin-top: 1rem; display: grid; gap: .45rem; }
+.note-edit textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .55rem .7rem; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; resize: vertical; }
+.note-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 
 /* several areas per officer: checkbox grid in the permission sheet */
 .area-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .35rem; margin-top: .5rem; }

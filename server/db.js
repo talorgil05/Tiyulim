@@ -102,6 +102,19 @@ CREATE TABLE IF NOT EXISTS week_files (
 );
 CREATE INDEX IF NOT EXISTS idx_week_files ON week_files(round_id, company_key, item_key);
 
+-- A staff officer's note to one company, per area and week (e.g. "עוד לא שלחתם דוח צ׳"). The officer may
+-- edit or delete it; a new week starts with no notes, since they belong to the round.
+CREATE TABLE IF NOT EXISTS notes (
+  round_id INTEGER NOT NULL REFERENCES rounds(id),
+  company_key TEXT NOT NULL,
+  role_key TEXT NOT NULL,
+  text TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  author_name TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (round_id, company_key, role_key)
+);
+
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
