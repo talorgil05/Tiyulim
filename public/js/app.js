@@ -107,6 +107,8 @@ async function show() {
 }
 const roleLabel = (k) => meta.roles.find((r) => r.key === k)?.label || k;
 
+let openAreas = new Set();   // areas the user opened: they stay open across live refreshes (nothing opens by itself)
+const wireAreas = () => app.querySelectorAll('details.area').forEach((d) => d.addEventListener('toggle', () => { if (d.open) openAreas.add(d.dataset.area); else openAreas.delete(d.dataset.area); }));
 let noteDraft = { key: null, text: '' };   // an officer's unsaved note survives the live refresh
 async function refresh() {
   state = await api.get(`/api/state${me.kind === 'officer' && officerWeek ? `?round=${officerWeek}` : ''}`);
@@ -476,7 +478,7 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
         ${edit && !it.signed ? `<button type="button" class="btn btn-sm no-print" data-mark="${esc(it.key)}">סמן כחתום</button>` : ''}
         ${edit && it.by_admin && f.status !== 'approved' ? `<button type="button" class="btn btn-sm btn-ghost no-print" data-unmark="${esc(it.key)}">בטל סימון</button>` : ''}
       </li>`).join('');
-    return `<details class="area ${a.done ? 'done' : ''}" data-area="${esc(a.key)}" ${(openRound && !a.done && a.signed_count) || (edit && openAreas.has(a.key)) ? 'open' : ''}>
+    return `<details class="area ${a.done ? 'done' : ''}" data-area="${esc(a.key)}" ${openAreas.has(a.key) ? 'open' : ''}>
       <summary><span class="area-name">${esc(a.label)}${a.note ? ' <span class="note-badge" title="יש הערה">💬</span>' : ''}</span><span class="area-st">${st}</span></summary>
       ${noteBox}${missBox}${calls}<ul class="item-list">${rows}</ul></details>`;
   }).join('');
@@ -546,6 +548,7 @@ function renderCompany() {
   const open = round?.status === 'open';
   shell(`${roundBar(round)}<section class="panel">${round ? formView(form, { openRound: open, round, up: { canUpload: open, canDelete: open } }) : `<div class="form-head"><h1>${esc(coName(me.company_key))}</h1></div><p class="muted">הטופס של השבוע נטען…</p>`}</section>`);
   if (round) wireUploads(app, { company: form.company, reload: refresh });
+  wireAreas();
 }
 
 // ---------- מג״ד ----------
@@ -572,11 +575,12 @@ function renderAdmin() {
       <section class="panel">${formView(f, { openRound: open, round, up: { canDelete: true } })}${approve}</section>
     </div>` : ''}`);
   app.querySelectorAll('[data-co]').forEach((b) => b.addEventListener('click', () => {
-    selected = b.dataset.co; renderAdmin();
+    selected = b.dataset.co; openAreas = new Set(); renderAdmin();
     if (matchMedia('(max-width: 760px)').matches) app.querySelector('.panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
   wireApprove(f, null, refresh);
   wireUploads(app, { company: f.company, reload: refresh });
+  wireAreas();
 }
 
 /** Final approval, or cancelling it (any week). */
@@ -611,7 +615,6 @@ function wireApprove(f, roundId, reload) {
 }
 
 // ---------- מג״ד: editing a past week (history → עריכה) ----------
-let openAreas = new Set();   // areas left open while editing, kept across reloads
 async function renderEdit(id) {
   let data;
   try { data = await api.get(`/api/rounds/${id}`); } catch (ex) { toast(ex.message, 'error'); location.hash = '#/history'; return; }
@@ -641,7 +644,7 @@ async function renderEdit(id) {
       <section class="panel">${formView(f, { round, edit: true, up: { canUpload: true, canDelete: true } })}${approveBox(f)}</section>
     </div>`);
   const reload = () => renderEdit(id);
-  app.querySelectorAll('details.area').forEach((d) => d.addEventListener('toggle', () => { if (d.open) openAreas.add(d.dataset.area); else openAreas.delete(d.dataset.area); }));
+  wireAreas();
   app.querySelectorAll('[data-co]').forEach((b) => b.addEventListener('click', () => { selected = b.dataset.co; openAreas = new Set(); reload(); }));
   app.querySelectorAll('[data-mark]').forEach((b) => b.addEventListener('click', () => busyCall(b, () => api.post(`/api/rounds/${id}/mark`, { company: f.company, item: b.dataset.mark }), 'סומן כחתום', reload)));
   app.querySelectorAll('[data-unmark]').forEach((b) => b.addEventListener('click', () => busyCall(b, () => api.post(`/api/rounds/${id}/unmark`, { company: f.company, item: b.dataset.unmark }), 'הסימון בוטל', reload)));
