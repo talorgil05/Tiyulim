@@ -97,7 +97,9 @@ test('first מג״ד: register with the one-time setup code', async () => {
 test('everyone registers; the מג״ד assigns each a role or company; others cannot', async () => {
   for (const r of ROLES) {
     officers[r.key] = client();
-    assert.equal((await officers[r.key].post('/api/auth/register', { full_name: `קצין ${r.label}`, phone: nextPhone(), password: PW, request_kind: 'officer', role_keys: [r.key] })).status, 200);
+    // the לשכה's row is signed by a לשכה account (kind 'office'), not by an officer
+    const ask = r.office ? AS_CO : { request_kind: 'officer', role_keys: [r.key] };
+    assert.equal((await officers[r.key].post('/api/auth/register', { full_name: `קצין ${r.label}`, phone: nextPhone(), password: PW, ...ask })).status, 200);
   }
   for (const c of COMPANIES) {
     companies[c] = client();
@@ -109,9 +111,9 @@ test('everyone registers; the מג״ד assigns each a role or company; others ca
   assert.deepEqual(asked.request.role_keys, ['rechev']);
   assert.equal(list.find((u) => u.full_name === 'רס״פ 601').request.company_key, '601');
   for (const r of ROLES) {
-    const res = await admin.patch(`/api/users/${list.find((u) => u.full_name === `קצין ${r.label}`).id}`, { kind: 'officer', role_key: r.key });
+    const res = await admin.patch(`/api/users/${list.find((u) => u.full_name === `קצין ${r.label}`).id}`, r.office ? { kind: 'office' } : { kind: 'officer', role_key: r.key });
     assert.equal(res.status, 200, res.data?.error);
-    assert.equal(res.data.user.role_key, r.key);
+    if (!r.office) assert.equal(res.data.user.role_key, r.key);
   }
   for (const c of COMPANIES) {
     assert.equal((await admin.patch(`/api/users/${list.find((u) => u.full_name === `רס״פ ${c}`).id}`, { kind: 'company', company_key: c })).status, 200);
@@ -586,4 +588,23 @@ test('notes: an officer leaves a note for one company; the company sees it and c
   assert.equal((await note(officers.lag, { company: 'ב', role: 'lag', text: 'x', round_id: oldRound })).data.code, 'week_locked');
   const old = (await admin.get(`/api/rounds/${oldRound}`)).data;
   assert.equal(old.forms.find((f) => f.company === 'ב').areas.find((a) => a.key === 'lag').note.text, 'דוח צ׳');   // kept in history
+});
+
+test('לשכה row: the לשכה signs "טבלת בו״ם"; it is not an officer role', async () => {
+  const office = client();
+  await office.post('/api/auth/register', { full_name: 'לשכה חותמת', phone: nextPhone(), password: PW, ...AS_CO });
+  await admin.patch(`/api/users/${await idOf('לשכה חותמת')}`, { kind: 'office' });
+  // not offered or accepted as an officer role
+  assert.equal((await client().post('/api/auth/register', { full_name: 'רלשית קצינה', phone: nextPhone(), password: PW, request_kind: 'officer', role_keys: ['ralashit'] })).status, 400);
+  // the לשכה signs it for a company, and can undo
+  const r = await office.post('/api/sign', { company: 'ג', item: 'ralashit.1' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const area = (await companies['ג'].get('/api/state')).data.form.areas.find((a) => a.key === 'ralashit');
+  assert.equal(area.label, 'לשכה');
+  assert.ok(area.contacts.some((c) => c.name === 'לשכה חותמת'));   // the call button dials the לשכה
+  assert.equal(area.items[0].signer_name, 'לשכה חותמת');
+  assert.equal((await office.post('/api/sign/undo', { company: 'ג', items: ['ralashit.1'] })).status, 200);
+  // the לשכה signs only its own row; officers cannot sign it
+  assert.equal((await office.post('/api/sign', { company: 'ג', item: 'rechev.1' })).status, 403);
+  assert.equal((await officers.lag.post('/api/sign', { company: 'ג', item: 'ralashit.1' })).status, 403);
 });

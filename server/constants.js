@@ -6,8 +6,8 @@ export const HACHSHAM = ['601', '603', '605', '607'];
 
 // A row's key is its position (area.1, area.2…). A removed row stays as `null` so the rows after it keep
 // their keys — and old signatures on the removed row are not shown on a new one.
-const area = (key, label, rows, only = null) => ({
-  key, label, only, items: rows.map((r, i) => r && ({ key: `${key}.${i + 1}`, label: r })).filter(Boolean),
+const area = (key, label, rows, only = null, office = false) => ({
+  key, label, only, office, items: rows.map((r, i) => r && ({ key: `${key}.${i + 1}`, label: r })).filter(Boolean),
 });
 
 export const ROLES = [
@@ -39,7 +39,8 @@ export const ROLES = [
   area('kambatz_hachshi', 'קמב״ץ הכש״י', ['וידוא פק״ש חתום', 'וידוא שטחי אש שבוע קדימה', 'זיכוי שטחי אש'], HACHSHI),
   area('kambatz_hachsham', 'קמב״ץ הכש״מ', ['וידוא טפ״ש', 'וידוא משטח רק״מ', 'וידוא פק״ש חתום', 'וידוא שטחי אש שבוע קדימה'], HACHSHAM),
   area('madrit', 'מדר״ית', ['בו״ם מג״ד', 'סיכומי הפעלות', 'שליחת שמות לקורסים', 'שליחת תמונות מהשבוע']),
-  area('ralashit', 'רל״שית', ['טבלת בו״ם']),
+  // signed by the לשכה (kind 'office'), not by a staff officer — it is not offered as an officer role
+  area('ralashit', 'לשכה', ['טבלת בו״ם'], null, true),
   area('samgad', 'סמג״ד', ['הגשת דרך המלך שבוע נוכחי', 'הגשת תחקירי בטיחות', 'ירוק בעיניים צלם']),
 ];
 export const ROLE_KEYS = ROLES.map((r) => r.key);
@@ -60,7 +61,11 @@ export const LEGACY_ROLE_MAP = { rechev: 'rechev', lag: 'lag', kambatz: 'kambatz
 // This area may also manage users: permissions (everything except מג״ד), password reset, delete.
 export const USER_MANAGER_ROLE = 'tikshuv';
 /** An officer may hold several areas (u.role_keys); role_key is the first of them. */
-export const roleKeysOf = (u) => (u?.kind === 'officer' ? (u.role_keys?.length ? u.role_keys : [u.role_key].filter(Boolean)) : []);
+export const OFFICE_AREAS = ROLES.filter((r) => r.office).map((r) => r.key);
+export const OFFICER_ROLE_KEYS = ROLES.filter((r) => !r.office).map((r) => r.key);
+export const roleKeysOf = (u) => (u?.kind === 'officer' ? (u.role_keys?.length ? u.role_keys : [u.role_key].filter(Boolean)).filter((k) => !OFFICE_AREAS.includes(k)) : []);
+/** The areas this user signs in: an officer's own areas, or the לשכה's area for the לשכה. */
+export const signAreasOf = (u) => (u?.kind === 'office' ? OFFICE_AREAS : roleKeysOf(u));
 // לשכה (kind 'office'): everything the מג״ד has — sees all, edits past weeks, manages users — except the final approval.
 export const isHQ = (u) => !!u && (u.kind === 'admin' || u.kind === 'office');
 export const canManageUsers = (u) => !!u && (isHQ(u) || roleKeysOf(u).includes(USER_MANAGER_ROLE));

@@ -25,7 +25,7 @@ export async function renderUsers(ctx) {
   const canEdit = (u) => isAdmin || (u.kind !== 'admin' && u.id !== me.id && (isOffice || u.kind !== 'office'));
   const active = users.filter((u) => u.active);
   const pending = active.filter((u) => u.kind === 'pending');
-  const missRoles = meta.roles.filter((r) => !active.some((u) => (u.role_keys || []).includes(r.key))).map((r) => r.label);
+  const missRoles = meta.roles.filter((r) => !r.office && !active.some((u) => (u.role_keys || []).includes(r.key))).map((r) => r.label);
   const missCos = meta.companies.filter((c) => !active.some((u) => u.company_key === c)).map(coName);
   const miss = [...missRoles, ...missCos];
 
@@ -82,7 +82,7 @@ export async function renderUsers(ctx) {
       title: `הרשאה עבור ${u.full_name}`,
       body: `<form id="perm-form" novalidate><div class="form-error" hidden></div>
         <fieldset class="perm-pick"><legend class="sr-only">בחירת הרשאה</legend>
-          ${opt('officer', 'קצין מטה', 'חותם לפלוגות בשם התחום — אפשר לסמן כמה תחומים', `<div class="area-pick" id="p-roles">${meta.roles.map((r) => `<label class="area-chk"><input type="checkbox" value="${esc(r.key)}" ${(u.role_keys || []).includes(r.key) ? 'checked' : ''}><span>${esc(r.label)}</span></label>`).join('')}</div>`)}
+          ${opt('officer', 'קצין מטה', 'חותם לפלוגות בשם התחום — אפשר לסמן כמה תחומים', `<div class="area-pick" id="p-roles">${meta.roles.filter((r) => !r.office).map((r) => `<label class="area-chk"><input type="checkbox" value="${esc(r.key)}" ${(u.role_keys || []).includes(r.key) ? 'checked' : ''}><span>${esc(r.label)}</span></label>`).join('')}</div>`)}
           ${opt('company', 'משתמש פלוגתי', 'צופה בטופס של הפלוגה שלו בלבד', sel('p-co', meta.companies.map((c) => [c, coName(c)]), u.company_key, 'בחרו פלוגה…'))}
           ${isAdmin ? opt('admin', 'מג״ד', 'כל ההרשאות: אישור סופי, היסטוריה, משתמשים') : ''}
           ${isAdmin || isOffice ? opt('office', 'לשכה', 'כמו מג״ד בלי אישור סופי: רואה הכול, עורך שבועות קודמים, מנהל משתמשים') : ''}

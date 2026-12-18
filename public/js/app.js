@@ -200,7 +200,7 @@ async function renderLogin(mode = 'login') {
             </div>
             <div data-req="officer" hidden>
               <span class="hint">סמנו את התחום שלכם (אפשר יותר מאחד)</span>
-              <div class="area-pick">${meta.roles.map((r) => `<label class="area-chk"><input type="checkbox" name="role_keys" value="${esc(r.key)}"><span>${esc(r.label)}</span></label>`).join('')}</div>
+              <div class="area-pick">${meta.roles.filter((r) => !r.office).map((r) => `<label class="area-chk"><input type="checkbox" name="role_keys" value="${esc(r.key)}"><span>${esc(r.label)}</span></label>`).join('')}</div>
             </div>
             <div data-req="company" hidden>
               <label class="sr-only" for="f-co">פלוגה</label>
@@ -459,6 +459,7 @@ const FINAL_TEXT = {
   approved: 'הטופס אושר על ידי המג״ד',
 };
 function formView(f, { openRound = false, round = null, edit = false, up = {} } = {}) {
+  const officeSign = me.kind === 'office' && openRound;
   const areas = f.areas.map((a) => {
     const st = a.legacy && !a.signed_count
       ? `${yes('נחתם')} <span class="role-by">${esc(a.legacy.signer_name)} · ${esc(fmtStamp(a.legacy.signed_at))} (גרסה קודמת)</span>`
@@ -475,6 +476,7 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
         <span class="item-st">${it.signed
           ? `${yes(it.by_admin ? 'סומן ע״י המג״ד' : 'חתם')}<span class="role-by">${esc(it.signer_name)} · ${esc(fmtStamp(it.signed_at))}</span>`
           : no('חסר')}</span>
+        ${!edit && officeSign && a.office && !it.signed ? `<button type="button" class="btn btn-sm btn-primary no-print" data-office-sign="${esc(it.key)}">חתום</button>` : ''}
         ${edit && !it.signed ? `<button type="button" class="btn btn-sm no-print" data-mark="${esc(it.key)}">סמן כחתום</button>` : ''}
         ${edit && it.by_admin && f.status !== 'approved' ? `<button type="button" class="btn btn-sm btn-ghost no-print" data-unmark="${esc(it.key)}">בטל סימון</button>` : ''}
       </li>`).join('');
@@ -581,6 +583,14 @@ function renderAdmin() {
   wireApprove(f, null, refresh);
   wireUploads(app, { company: f.company, reload: refresh });
   wireAreas();
+  app.querySelectorAll('[data-office-sign]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const r = await api.post('/api/sign', { company: f.company, item: b.dataset.officeSign });
+      showUndo(f.company, r.items, r.undo_seconds || 10, 'נחתם ✓');
+    } catch (ex) { toast(ex.message, 'error'); }
+    await refresh();
+  }));
 }
 
 /** Final approval, or cancelling it (any week). */

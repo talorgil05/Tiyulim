@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { hashPassword, verifyPassword, dummyVerify, newToken, tokenHash, randomPassword, AttemptLimiter } from './auth.js';
-import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, canManageUsers, roleKeysOf, isHQ } from './constants.js';
+import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, canManageUsers, roleKeysOf, signAreasOf, OFFICER_ROLE_KEYS, OFFICE_AREAS, isHQ } from './constants.js';
 import { normalizeName, isValidName, NAME_TAKEN_MSG } from './names.js';
 import { currentWeek } from './week.js';
 import { registerUploads } from './uploads.js';
@@ -32,7 +32,7 @@ const password = (v) => {
   return v;
 };
 const companyKey = (v) => { if (!COMPANIES.includes(v)) throw bad('פלוגה לא קיימת', 'company'); return v; };
-const roleKey = (v) => { if (!ROLE_KEYS.includes(v)) throw bad('תפקיד לא קיים', 'role'); return v; };
+const roleKey = (v) => { if (!OFFICER_ROLE_KEYS.includes(v)) throw bad('תפקיד לא קיים', 'role'); return v; };
 /** Full name — also the login name (there is no separate username), as in תיאומון. */
 const fullName = (v) => {
   const s = normalizeName(v);
@@ -212,6 +212,9 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
       const list = (out[r.role_key] ||= []);
       if (!list.some((x) => x.phone === r.phone)) list.push({ name: r.name, phone: r.phone });
     }
+    // the לשכה's own row: call the לשכה
+    const office = await db.all(`SELECT full_name AS name, phone FROM users WHERE kind = 'office' AND active = 1 AND deleted_at IS NULL AND phone <> '' ORDER BY full_name`);
+    for (const k of OFFICE_AREAS) out[k] = office;
     return out;
   }
   const noteOf = (notes, c, role) => {
@@ -234,7 +237,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
         const old = mine.find((x) => x.item_key === `${r.key}.legacy`);
         const signed = items.filter((i) => i.signed).length;
         return {
-          key: r.key, label: r.label, items, signed_count: signed, total: items.length, done: signed === items.length,
+          key: r.key, label: r.label, office: !!r.office, items, signed_count: signed, total: items.length, done: signed === items.length,
           legacy: old ? { signer_name: old.signer_name, signed_at: old.signed_at } : null,
           contacts: contacts[r.key] || [],
           note: noteOf(notes, c, r.key),
@@ -417,9 +420,9 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
    * A staff officer signs for one company — always in the name of the area on his own account.
    * { company, item }: one row.  { company } without item: every row of his that is still unsigned.
    */
-  route('POST', '/api/sign', ['officer'], async ({ user, body }) => {
+  route('POST', '/api/sign', ['officer', 'office'], async ({ user, body }) => {
     const c = companyKey(body.company);
-    const mine = roleKeysOf(user);
+    const mine = signAreasOf(user);
     // which of my areas: the row's area, else the one named in the request, else my only area
     let role = body.item !== undefined ? ITEM[body.item]?.role_key : body.role;
     if (body.item !== undefined && !role) throw bad('שורה לא קיימת', 'item');
@@ -478,7 +481,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
    * server allows a small margin for a slow network). Only his own signatures, only this week's form, and
    * never after the מג״ד already approved that company's form.
    */
-  route('POST', '/api/sign/undo', ['officer'], async ({ user, body }) => {
+  route('POST', '/api/sign/undo', ['officer', 'office'], async ({ user, body }) => {
     const c = companyKey(body.company);
     const items = Array.isArray(body.items) ? body.items.filter((k) => ITEM[k]) : [];
     if (!items.length) throw bad('אין מה לבטל', 'items');
