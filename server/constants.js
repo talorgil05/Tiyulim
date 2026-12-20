@@ -68,6 +68,8 @@ export const roleKeysOf = (u) => (u?.kind === 'officer' ? (u.role_keys?.length ?
 export const signAreasOf = (u) => (u?.kind === 'office' ? OFFICE_AREAS : roleKeysOf(u));
 // לשכה (kind 'office'): everything the מג״ד has — sees all, edits past weeks, manages users — except the final approval.
 export const isHQ = (u) => !!u && (u.kind === 'admin' || u.kind === 'office');
+/** The whole form of a company: מג״ד / לשכה, or an officer the company was given to for viewing. */
+export const canViewCompany = (u, c) => isHQ(u) || (u?.kind === 'officer' && (u.view_companies || []).includes(c));
 export const canManageUsers = (u) => !!u && (isHQ(u) || roleKeysOf(u).includes(USER_MANAGER_ROLE));
 
 export const KINDS = ['admin', 'office', 'officer', 'company', 'pending'];

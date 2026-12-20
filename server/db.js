@@ -102,6 +102,13 @@ CREATE TABLE IF NOT EXISTS week_files (
 );
 CREATE INDEX IF NOT EXISTS idx_week_files ON week_files(round_id, company_key, item_key);
 
+-- Companies a staff officer may view (read only), besides signing for his own areas — e.g. the שלישה views מפקדה.
+CREATE TABLE IF NOT EXISTS user_view_companies (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  company_key TEXT NOT NULL,
+  PRIMARY KEY (user_id, company_key)
+);
+
 -- A staff officer's note to one company, per area and week (e.g. "עוד לא שלחתם דוח צ׳"). The officer may
 -- edit or delete it; a new week starts with no notes, since they belong to the round.
 CREATE TABLE IF NOT EXISTS notes (

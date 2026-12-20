@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { hashPassword, verifyPassword, dummyVerify, newToken, tokenHash, randomPassword, AttemptLimiter } from './auth.js';
-import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, canManageUsers, roleKeysOf, signAreasOf, OFFICER_ROLE_KEYS, OFFICE_AREAS, isHQ } from './constants.js';
+import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, canManageUsers, roleKeysOf, signAreasOf, OFFICER_ROLE_KEYS, OFFICE_AREAS, isHQ, canViewCompany } from './constants.js';
 import { normalizeName, isValidName, NAME_TAKEN_MSG } from './names.js';
 import { currentWeek } from './week.js';
 import { registerUploads } from './uploads.js';
@@ -54,6 +54,7 @@ const publicUser = (u) => {
     role_key: keys[0] ?? null, role_keys: keys, role_label: keys.length ? keys.map((k) => ROLE_LABEL[k]).join(' + ') : null,
     company_key: u.company_key, active: !!u.active, created_at: u.created_at, onboarded: !!u.onboarded_at, can_manage_users: canManageUsers(u),
     request: requestOf(u),
+    view_companies: u.kind === 'officer' ? (u.view_companies || []) : [],
   };
 };
 /** The role a pending user asked for at registration (null once he got a permission). */
@@ -65,6 +66,7 @@ function requestOf(u) {
 }
 /** Areas in the fixed display order. */
 const sortRoles = (keys) => ROLE_KEYS.filter((k) => keys.includes(k));
+const sortCompanies = (keys) => COMPANIES.filter((c) => keys.includes(c));
 
 /**
  * dbUrl: Turso URL (libsql://…) with authToken, or a local file path for development and tests.
@@ -136,6 +138,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     if (!u) return u;
     u.role_keys = u.kind === 'officer' ? sortRoles((await h.all('SELECT role_key FROM user_roles WHERE user_id = ?', u.id)).map((r) => r.role_key)) : [];
     if (u.kind === 'officer' && !u.role_keys.length && u.role_key) u.role_keys = [u.role_key];
+    u.view_companies = u.kind === 'officer' ? sortCompanies((await h.all('SELECT company_key FROM user_view_companies WHERE user_id = ?', u.id)).map((r) => r.company_key)) : [];
     return u;
   }
   async function startSession(res, req, userId) {
@@ -589,17 +592,19 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     return { round: roundView(await db.get('SELECT * FROM rounds WHERE id = ?', r.id)) };
   });
 
-  route('GET', '/api/rounds', HQ, async () => {
+  const VIEWERS = (u) => isHQ(u) || (u.kind === 'officer' && u.view_companies?.length > 0);
+  route('GET', '/api/rounds', VIEWERS, async () => {
     await ensureCurrentRound();
     const rows = await db.all('SELECT * FROM rounds ORDER BY number DESC');
     const counts = await db.all('SELECT round_id, COUNT(*) AS n FROM approvals GROUP BY round_id');
     return { rounds: rows.map((r) => ({ ...roundView(r), approved: counts.find((c) => c.round_id === r.id)?.n || 0, total: COMPANIES.length })) };
   });
 
-  route('GET', '/api/rounds/:id', HQ, async ({ user, params }) => {
+  route('GET', '/api/rounds/:id', VIEWERS, async ({ user, params }) => {
     const r = await db.get('SELECT * FROM rounds WHERE id = ?', Number(params.id));
     if (!r) throw notFound('הסבב לא נמצא');
-    return { round: roundView(r), forms: await withUploads(user, r.id, await forms(r.id, COMPANIES)) };
+    const list = COMPANIES.filter((c) => canViewCompany(user, c));
+    return { round: roundView(r), forms: await withUploads(user, r.id, await forms(r.id, list)) };
   });
 
   // --- מג״ד: users and permissions ---
@@ -607,7 +612,11 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     const rows = await db.all(`SELECT * FROM users WHERE deleted_at IS NULL
       ORDER BY (kind = 'pending' AND active = 1) DESC, active DESC, kind, company_key, role_key, full_name`);
     const roles = await db.all('SELECT user_id, role_key FROM user_roles');
-    for (const u of rows) u.role_keys = u.kind === 'officer' ? sortRoles(roles.filter((r) => r.user_id === u.id).map((r) => r.role_key)) : [];
+    const views = await db.all('SELECT user_id, company_key FROM user_view_companies');
+    for (const u of rows) {
+      u.role_keys = u.kind === 'officer' ? sortRoles(roles.filter((r) => r.user_id === u.id).map((r) => r.role_key)) : [];
+      u.view_companies = u.kind === 'officer' ? sortCompanies(views.filter((v) => v.user_id === u.id).map((v) => v.company_key)) : [];
+    }
     return { users: rows.map(publicUser) };
   });
 
@@ -654,6 +663,15 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
         if (kind !== 'pending') await t.run('UPDATE users SET req_kind = NULL, req_roles = NULL, req_company = NULL WHERE id = ?', u.id);
         await t.run('DELETE FROM user_roles WHERE user_id = ?', u.id);
         for (const k of rks) await t.run('INSERT INTO user_roles (user_id, role_key) VALUES (?, ?)', u.id, k);
+        if (kind !== 'officer') await t.run('DELETE FROM user_view_companies WHERE user_id = ?', u.id);
+      }
+      // companies a staff officer may view (read only)
+      if (body.view_companies !== undefined) {
+        const kindNow = (await t.get('SELECT kind FROM users WHERE id = ?', u.id)).kind;
+        const list = sortCompanies([...new Set((Array.isArray(body.view_companies) ? body.view_companies : []).map(companyKey))]);
+        if (kindNow !== 'officer' && list.length) throw bad('צפייה בפלוגות — רק לקצין מטה', 'view_companies');
+        await t.run('DELETE FROM user_view_companies WHERE user_id = ?', u.id);
+        for (const c of list) await t.run('INSERT INTO user_view_companies (user_id, company_key) VALUES (?, ?)', u.id, c);
       }
       if (body.active !== undefined) {
         const active = body.active ? 1 : 0;
@@ -698,6 +716,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
       await t.run(`UPDATE users SET full_name = ?, phone = '', password_hash = '!deleted', kind = 'pending', role_key = NULL, company_key = NULL,
         active = 0, deleted_at = ? WHERE id = ?`, `משתמש שנמחק #${u.id}`, nowIso(), u.id);
       await t.run('DELETE FROM user_roles WHERE user_id = ?', u.id);
+      await t.run('DELETE FROM user_view_companies WHERE user_id = ?', u.id);
       await t.run('DELETE FROM sessions WHERE user_id = ?', u.id);
     });
     await changed();

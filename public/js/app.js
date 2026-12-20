@@ -68,7 +68,8 @@ if (splash && !document.documentElement.classList.contains('no-splash') && !matc
 const signTabs = () => (me.kind === 'officer' ? (me.role_keys || []).map((k) => `sign-${k}`) : []);
 const isHQ = () => me.kind === 'admin' || me.kind === 'office';   // מג״ד or לשכה
 const TABS = () => (isHQ() ? ['round', 'users', 'history', 'profile']
-  : me.kind === 'officer' ? [...signTabs(), ...(me.can_manage_users ? ['users'] : []), 'profile'] : ['round', 'profile']);
+  : me.kind === 'officer' ? [...signTabs(), ...(viewsTab() ? ['view'] : []), ...(me.can_manage_users ? ['users'] : []), 'profile'] : ['round', 'profile']);
+function viewsTab() { return me.kind === 'officer' && (me.view_companies || []).length > 0; }
 const homeTab = () => (me.kind === 'officer' && signTabs().length ? signTabs()[0] : 'round');
 const isRoundTab = (t) => t === 'round' || t.startsWith('sign-');
 let officerWeek = null;   // officer: a past week the מג״ד reopened, chosen above the company list (null = this week)
@@ -102,6 +103,7 @@ async function show() {
   if (tab === 'profile') return renderProfile(ctx);
   if (tab === 'users') return renderUsers(ctx);
   if (tab === 'history') return renderHistory(ctx);
+  if (tab === 'view') return renderView();
   if (tab.startsWith('edit-')) return renderEdit(Number(tab.slice(5)));
   return refresh();
 }
@@ -164,6 +166,7 @@ async function onChange() {
     if (isRoundTab(tab)) return show().catch(() => {});   // also updates the "pending" badge
     if (tab === 'users' && !document.querySelector('dialog[open]')) return renderUsers(ctx);
     if (tab.startsWith('edit-')) return renderEdit(Number(tab.slice(5)));
+    if (tab === 'view') return renderView();
   }
 }
 function stopEvents() { if (events) clearInterval(events); events = null; }
@@ -266,7 +269,7 @@ async function renderLogin(mode = 'login') {
 function shell(content) {
   const sub = kindText(me);
   const tabList = isHQ() ? [['round', 'השבוע'], ['users', 'משתמשים'], ['history', 'היסטוריה']]
-    : me.kind === 'officer' ? [...(me.role_keys || []).map((k) => [`sign-${k}`, `חתימות ${roleLabel(k)}`]), ...(me.can_manage_users ? [['users', 'משתמשים']] : [])]
+    : me.kind === 'officer' ? [...(me.role_keys || []).map((k) => [`sign-${k}`, `חתימות ${roleLabel(k)}`]), ...(viewsTab() ? [['view', 'פלוגות באחריותי']] : []), ...(me.can_manage_users ? [['users', 'משתמשים']] : [])]
     : null;
   const tabs = tabList ? `
     <nav class="tabs" aria-label="מסכים">
@@ -523,7 +526,7 @@ function notesSummary(f) {
 /** "הורדת PDF": draws the form on A4 pages and downloads the file (see /js/pdf.js). */
 async function downloadPdf(btn) {
   if (btn.disabled) return;
-  const src = tab.startsWith('edit-') && editData ? editData : state;
+  const src = tab.startsWith('edit-') && editData ? editData : tab === 'view' && viewData ? viewData : state;
   const form = src?.form?.company === btn.dataset.company ? src.form : src?.forms?.find((x) => x.company === btn.dataset.company);
   if (!form) return;
   btn.disabled = true;
@@ -622,6 +625,41 @@ function wireApprove(f, roundId, reload) {
     catch (ex) { toast(ex.message, 'error'); }
     await reload();
   });
+}
+
+// ---------- staff officer: companies given to him for viewing (read only) ----------
+let viewWeek = null;   // the week shown (null = this week)
+let viewData = null;
+async function renderView() {
+  let rounds, data;
+  try {
+    rounds = (await api.get('/api/rounds')).rounds;
+    const id = viewWeek && rounds.some((r) => r.id === viewWeek) ? viewWeek : (rounds.find((r) => r.status === 'open') || rounds[0])?.id;
+    data = id ? await api.get(`/api/rounds/${id}`) : null;
+  } catch (ex) { toast(ex.message, 'error'); return; }
+  if (tab !== 'view') return;
+  viewData = data;
+  if (!data || !data.forms.length) { shell('<section class="panel"><p class="muted">אין פלוגות לצפייה.</p></section>'); return; }
+  const { round, forms } = data;
+  if (!selected || !forms.some((x) => x.company === selected)) selected = forms[0].company;
+  const f = forms.find((x) => x.company === selected);
+  const list = forms.map((x) => `
+    <button class="co" data-co="${esc(x.company)}" aria-current="${x.company === selected}">
+      <span class="co-name">${esc(coName(x.company))}</span><span class="co-st">${coStatus(x)}</span>
+    </button>`).join('');
+  const weeks = rounds.map((r) => `<option value="${r.id}" ${r.id === round.id ? 'selected' : ''}>${esc(weekName(r))}${r.status === 'open' ? ' · השבוע' : ''}${r.starts_on ? ` · ${esc(weekDates(r))}` : ''}</option>`).join('');
+  shell(`
+    <div class="round-bar">
+      <div class="rb-text"><b>פלוגות באחריותי</b> <span class="muted small">צפייה בלבד — את החתימות שלך עושים בלשונית החתימות</span></div>
+      <label class="small">שבוע: <select id="view-week">${weeks}</select></label>
+    </div>
+    <div class="split">
+      <nav class="co-list" aria-label="פלוגות"><h2>פלוגות · ${esc(weekName(round))}</h2>${list}</nav>
+      <section class="panel">${formView(f, { round, up: {} })}</section>
+    </div>`);
+  wireAreas();
+  app.querySelector('#view-week').addEventListener('change', (e) => { const id = Number(e.target.value); viewWeek = rounds.find((r) => r.id === id)?.status === 'open' ? null : id; openAreas = new Set(); renderView(); });
+  app.querySelectorAll('[data-co]').forEach((b) => b.addEventListener('click', () => { selected = b.dataset.co; openAreas = new Set(); renderView(); }));
 }
 
 // ---------- מג״ד: editing a past week (history → עריכה) ----------

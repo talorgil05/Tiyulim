@@ -2,7 +2,7 @@
 // constants.js): צילומי רכבים. For tracking only: they don't block the final approval.
 // Who sees them: the company (its own), the מג״ד (all), and the officer of the item's area (רכב → צילומי רכבים).
 // The file data is removed after KEEP_DAYS; the record stays, showing that the file was removed.
-import { COMPANIES, UPLOADS, UPLOAD, roleKeysOf, roleApplies, isHQ } from './constants.js';
+import { COMPANIES, UPLOADS, UPLOAD, roleKeysOf, roleApplies, isHQ, canViewCompany } from './constants.js';
 
 export const KEEP_DAYS = 60;
 const MAX_FILES = 10;                   // per item, company and week
@@ -12,7 +12,7 @@ const IMAGE_SIG = { 'image/jpeg': [0xff, 0xd8], 'image/png': [0x89, 0x50, 0x4e, 
 
 /** The upload items this user may see for a company. */
 export function visibleUploads(user, company) {
-  if (isHQ(user)) return UPLOADS;
+  if (canViewCompany(user, company)) return UPLOADS;
   if (user.kind === 'company') return user.company_key === company ? UPLOADS : [];
   if (user.kind === 'officer') { const mine = roleKeysOf(user); return UPLOADS.filter((u) => u.owners.some((k) => mine.includes(k) && roleApplies(k, company))); }
   return [];

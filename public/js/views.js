@@ -51,6 +51,7 @@ export async function renderUsers(ctx) {
           <span class="tag ${u.kind === 'pending' ? 'pend' : ''}">${esc(kindText(u))}</span>
           ${u.active ? '' : '<span class="tag off">מושבת</span>'}</div>
         <div class="user-meta"><span>📱 ${phoneLink(u.phone)}</span><span>נרשם ${esc(fmtStamp(u.created_at))}</span></div>
+        ${u.view_companies?.length ? `<div class="req-line">👁 צופה ב: <b>${esc(u.view_companies.map(coName).join(' · '))}</b></div>` : ''}
         ${u.request && u.active ? `<div class="req-line">🙋 ביקש: <b>${esc(u.request.kind === 'officer' ? `קצין מטה · ${u.request.label}` : u.request.label)}</b></div>` : ''}
         <div class="btn-row">
           ${u.request && u.active && canEdit(u) ? '<button type="button" class="btn btn-sm btn-ok-solid" data-approve-req>✓ אישור הבקשה</button>' : ''}
@@ -82,7 +83,9 @@ export async function renderUsers(ctx) {
       title: `הרשאה עבור ${u.full_name}`,
       body: `<form id="perm-form" novalidate><div class="form-error" hidden></div>
         <fieldset class="perm-pick"><legend class="sr-only">בחירת הרשאה</legend>
-          ${opt('officer', 'קצין מטה', 'חותם לפלוגות בשם התחום — אפשר לסמן כמה תחומים', `<div class="area-pick" id="p-roles">${meta.roles.filter((r) => !r.office).map((r) => `<label class="area-chk"><input type="checkbox" value="${esc(r.key)}" ${(u.role_keys || []).includes(r.key) ? 'checked' : ''}><span>${esc(r.label)}</span></label>`).join('')}</div>`)}
+          ${opt('officer', 'קצין מטה', 'חותם לפלוגות בשם התחום — אפשר לסמן כמה תחומים', `<div class="area-pick" id="p-roles">${meta.roles.filter((r) => !r.office).map((r) => `<label class="area-chk"><input type="checkbox" value="${esc(r.key)}" ${(u.role_keys || []).includes(r.key) ? 'checked' : ''}><span>${esc(r.label)}</span></label>`).join('')}</div>
+            <div class="view-pick"><b class="small">👁 צפייה בפלוגות</b> <span class="small muted">(לא חובה) — רואה את הטופס המלא של הפלוגות שמסומנות, צפייה בלבד</span>
+              <div class="area-pick" id="p-views">${meta.companies.map((c) => `<label class="area-chk"><input type="checkbox" value="${esc(c)}" ${(u.view_companies || []).includes(c) ? 'checked' : ''}><span>${esc(coName(c))}</span></label>`).join('')}</div></div>`)}
           ${opt('company', 'משתמש פלוגתי', 'צופה בטופס של הפלוגה שלו בלבד', sel('p-co', meta.companies.map((c) => [c, coName(c)]), u.company_key, 'בחרו פלוגה…'))}
           ${isAdmin ? opt('admin', 'מג״ד', 'כל ההרשאות: אישור סופי, היסטוריה, משתמשים') : ''}
           ${isAdmin || isOffice ? opt('office', 'לשכה', 'כמו מג״ד בלי אישור סופי: רואה הכול, עורך שבועות קודמים, מנהל משתמשים') : ''}
@@ -95,6 +98,7 @@ export async function renderUsers(ctx) {
       e.preventDefault();
       const kind = form.kind.value;
       const body = { kind, role_keys: [...s.dlg.querySelectorAll('#p-roles input:checked')].map((c) => c.value), company_key: s.$('#p-co').value };
+      body.view_companies = kind === 'officer' ? [...s.dlg.querySelectorAll('#p-views input:checked')].map((c) => c.value) : [];
       if (!kind) return formError(form, 'יש לבחור הרשאה');
       if (kind === 'officer' && !body.role_keys.length) return formError(form, 'יש לסמן לפחות תחום אחד');
       if (kind === 'company' && !body.company_key) return formError(form, 'יש לבחור פלוגה');
@@ -109,6 +113,7 @@ export async function renderUsers(ctx) {
     });
     // picking a role or company selects its option
     s.$('#p-roles').addEventListener('change', () => { form.kind.value = 'officer'; });
+    s.$('#p-views').addEventListener('change', () => { form.kind.value = 'officer'; });
     s.$('#p-co').addEventListener('change', () => { form.kind.value = 'company'; });
   }
 

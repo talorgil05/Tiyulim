@@ -608,3 +608,38 @@ test('לשכה row: the לשכה signs "טבלת בו״ם"; it is not an officer
   assert.equal((await office.post('/api/sign', { company: 'ג', item: 'rechev.1' })).status, 403);
   assert.equal((await officers.lag.post('/api/sign', { company: 'ג', item: 'ralashit.1' })).status, 403);
 });
+
+test('an officer can be given companies to view (read only), e.g. the שלישה views מפקדה', async () => {
+  const sh = officers.shalisha;
+  const shId = await idOf('קצין שלישה');
+  // nothing to view yet
+  assert.equal((await sh.get('/api/rounds')).status, 403);
+  // only for officers
+  const coId = await idOf('רס״פ ב');
+  assert.equal((await admin.patch(`/api/users/${coId}`, { view_companies: ['מפקדה'] })).data.code, 'view_companies');
+  const given = await admin.patch(`/api/users/${shId}`, { view_companies: ['מפקדה', 'לא קיימת'] });
+  assert.equal(given.status, 400);
+  const ok = await admin.patch(`/api/users/${shId}`, { view_companies: ['מפקדה'] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.deepEqual(ok.data.user.view_companies, ['מפקדה']);
+  assert.deepEqual(ok.data.user.role_keys, ['shalisha']);   // the role is untouched
+  // the officer sees the weeks and the whole form of מפקדה only
+  const rounds = (await sh.get('/api/rounds')).data.rounds;
+  assert.ok(rounds.length >= 2);
+  for (const r of rounds) {
+    const d = (await sh.get(`/api/rounds/${r.id}`)).data;
+    assert.deepEqual(d.forms.map((x) => x.company), ['מפקדה']);
+    assert.ok(d.forms[0].areas.length > 1);   // every area, not only his
+  }
+  // read only: no approving, no marking, no editing other areas
+  const cur = rounds.find((r) => r.status === 'open');
+  assert.equal((await sh.post('/api/approve', { company: 'מפקדה' })).status, 403);
+  assert.equal((await sh.post(`/api/rounds/${cur.id}/mark`, { company: 'מפקדה', item: 'rechev.1' })).status, 403);
+  assert.equal((await sh.post('/api/sign', { company: 'מפקדה', item: 'rechev.1' })).status, 403);
+  // he still signs his own rows as before
+  assert.equal((await sh.post('/api/sign', { company: 'מפקדה', item: 'shalisha.1' })).status, 200);
+  // changing his permission away from officer clears it
+  await admin.patch(`/api/users/${shId}`, { kind: 'pending' });
+  await admin.patch(`/api/users/${shId}`, { kind: 'officer', role_keys: ['shalisha'] });
+  assert.deepEqual((await users()).find((u) => u.id === shId).view_companies, []);
+});
