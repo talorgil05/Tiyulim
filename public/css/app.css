@@ -366,6 +366,9 @@ a.who:hover { background: rgba(255,255,255,.1); }
 .note-badge { font-size: .85em; }
 .calls { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 .6rem .5rem; }
 .call-btn { text-decoration: none; }
+.wa-btn { text-decoration: none; background: #25D366; border-color: #1EBE5A; color: #0B3D1F; display: inline-flex; align-items: center; gap: .35rem; }
+.wa-btn:hover { background: #1EBE5A; }
+.wa-ic { width: 18px; height: 18px; flex: none; }
 .call-none { margin: 0 .9rem .5rem; }
 .notes-sum { margin: .8rem 0; padding: .7rem .9rem; border-radius: 12px; background: var(--navy-soft); border: 1.5px solid var(--navy); }
 .notes-sum ul { margin: .3rem 0 0; padding-inline-start: 1.2rem; }

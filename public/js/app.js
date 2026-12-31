@@ -477,7 +477,7 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
       ? `<div class="area-missing"><b>חסר — ${missing.length === 1 ? 'סעיף אחד' : `${missing.length} סעיפים`}:</b><ul>${missing.map((it) => `<li>${esc(it.label)}</li>`).join('')}</ul></div>`
       : '';
     const noteBox = a.note ? noteView(a.note) : '';
-    const calls = a.done ? '' : callButtons(a);
+    const calls = a.done ? '' : callButtons(a, f, round);
     const rows = a.items.map((it) => `
       <li class="item-row ${it.signed ? 'signed' : 'unsigned'} ${rowAnim(f.company, it)}">
         <span class="item-name">${esc(it.label)}</span>
@@ -517,10 +517,17 @@ function noteView(n) {
   return `<div class="note-box" role="note"><b>💬 הערה מ${esc(n.author_name)}:</b> ${esc(n.text)}<small>${esc(fmtStamp(n.updated_at))}</small></div>`;
 }
 /** One-tap call to the officers of an area (their phone from their account). */
-function callButtons(a) {
+function callButtons(a, f, round) {
   if (!a.contacts?.length) return '<p class="small muted call-none no-print">אין קצין רשום לתחום הזה</p>';
-  return `<div class="calls no-print">${a.contacts.map((c) => `<a class="btn btn-sm call-btn" href="tel:${esc(c.phone)}">📞 התקשרות ל${esc(c.name)}</a>`).join('')}</div>`;
+  const missing = a.items.filter((it) => !it.signed).map((it) => `• ${it.label}`).join('\n');
+  const wa = (c) => {
+    const text = `היי ${c.name}, בטופס הטיולים של ${coName(f.company)}${round ? ` (${weekName(round)})` : ''} חסר אצלך בתחום ${a.label}:\n${missing}\n${location.origin}`;
+    return `https://wa.me/972${String(c.phone).replace(/\D/g, '').replace(/^0/, '')}?text=${encodeURIComponent(text)}`;
+  };
+  return `<div class="calls no-print">${a.contacts.map((c) => `<a class="btn btn-sm call-btn" href="tel:${esc(c.phone)}">📞 התקשרות ל${esc(c.name)}</a>
+    <a class="btn btn-sm wa-btn" href="${esc(wa(c))}" target="_blank" rel="noopener">${WA_ICON} וואטסאפ ל${esc(c.name)}</a>`).join('')}</div>`;
 }
+const WA_ICON = '<svg class="wa-ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.4-.2Z"/></svg>';
 /** All the notes of a form at the top, so the company sees at once what is still expected of it. */
 function notesSummary(f) {
   const list = f.areas.filter((a) => a.note);
