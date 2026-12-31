@@ -4,6 +4,7 @@ import { renderUsers, renderHistory, renderProfile, kindText } from './views.js'
 import { openInstallGuide, offerInstallBar } from './install.js';
 import { maybeShowTour } from './onboarding.js';
 import { uploadsView, wireUploads } from './uploads.js';
+import { renderFormEdit } from './formedit.js';
 
 const app = document.getElementById('app');
 let me = null;          // the logged-in user
@@ -67,7 +68,7 @@ if (splash && !document.documentElement.classList.contains('no-splash') && !matc
 // An officer gets one "חתימות <area>" tab per area he holds (e.g. חתימות תקשוב, חתימות הדרכה).
 const signTabs = () => (me.kind === 'officer' ? (me.role_keys || []).map((k) => `sign-${k}`) : []);
 const isHQ = () => me.kind === 'admin' || me.kind === 'office';   // מג״ד or לשכה
-const TABS = () => (isHQ() ? ['round', 'users', 'history', 'profile']
+const TABS = () => (isHQ() ? ['round', 'users', 'history', 'form', 'profile']
   : me.kind === 'officer' ? [...signTabs(), ...(viewsTab() ? ['view'] : []), ...(me.can_manage_users ? ['users'] : []), 'profile'] : ['round', 'profile']);
 function viewsTab() { return me.kind === 'officer' && (me.view_companies || []).length > 0; }
 const homeTab = () => (me.kind === 'officer' && signTabs().length ? signTabs()[0] : 'round');
@@ -82,6 +83,7 @@ function tabFromHash() {
 window.addEventListener('hashchange', () => { if (!me) return; const t = tabFromHash(); if (t !== tab) { tab = t; show({ loading: true }); } });
 
 async function enter() {
+  if (me.must_change_password) return renderSetPassword();
   selected = null;
   tab = tabFromHash();
   await show({ loading: true });
@@ -93,6 +95,7 @@ const ctx = {
   get user() { return me; },
   get meta() { return meta; },
   setUser(u) { me = u; },
+  setState(s) { if (s) state = s; },
   shell: (html) => shell(html),
   reenter: () => enter(),
 };
@@ -104,6 +107,7 @@ async function show({ loading = false } = {}) {
   if (tab === 'profile') return renderProfile(ctx);
   if (tab === 'users') return renderUsers(ctx);
   if (tab === 'history') return renderHistory(ctx);
+  if (tab === 'form') return renderFormEdit(ctx);
   if (tab === 'view') return renderView();
   if (tab.startsWith('edit-')) return renderEdit(Number(tab.slice(5)));
   return refresh();
@@ -114,7 +118,7 @@ async function show({ loading = false } = {}) {
  */
 function skeleton() {
   const line = (w, h = 14) => `<i class="sk" style="width:${w};height:${h}px"></i>`;
-  const list = tab === 'users' || tab === 'history';
+  const list = tab === 'users' || tab === 'history' || tab === 'form';
   const body = list
     ? `<div class="sk-wrap">${line('45%', 26)}${line('30%')}${Array.from({ length: 5 }, () => `<div class="sk-card">${line('55%', 16)}${line('35%')}<div class="sk-row">${line('90px', 34)}${line('90px', 34)}</div></div>`).join('')}</div>`
     : `<div class="split sk-wrap">
@@ -184,11 +188,59 @@ async function onChange() {
     if (tab === 'users' && !document.querySelector('dialog[open]')) return renderUsers(ctx);
     if (tab.startsWith('edit-')) return renderEdit(Number(tab.slice(5)));
     if (tab === 'view') return renderView();
+    if (tab === 'form' && !document.querySelector('dialog[open]')) return renderFormEdit(ctx);
   }
 }
 function stopEvents() { if (events) clearInterval(events); events = null; }
 // a phone coming back from the background: catch up at once
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && me) { lastActive = Date.now(); poll(true); } });
+
+// ---------- after a password reset: choose your own password before anything else ----------
+function renderSetPassword() {
+  stopEvents();
+  app.removeAttribute('aria-busy');
+  app.innerHTML = `
+    <div class="landing">
+      <img class="landing-logo" src="/icons/logo.png" alt="">
+      <h1>בחרו סיסמה חדשה</h1>
+      <div class="auth-card">
+        <p class="setpw-lead">🔒 קיבלת סיסמה זמנית. כדי להמשיך, בחר/י סיסמה משלך.</p>
+        <form novalidate>
+          <div class="form-error" hidden></div>
+          <div class="field"><label for="f-pw">סיסמה חדשה</label>
+            <input id="f-pw" name="password" type="password" autocomplete="new-password" required>
+            <span class="hint">לפחות 8 תווים</span></div>
+          <div class="field"><label for="f-pw2">אימות סיסמה</label>
+            <input id="f-pw2" name="password2" type="password" autocomplete="new-password" required></div>
+          <button class="btn btn-primary btn-big btn-block" type="submit">שמירה והמשך</button>
+        </form>
+        <p class="small muted" style="margin:.8rem 0 0;text-align:center">${esc(me.full_name)} · <button type="button" class="link-btn" data-logout>יציאה</button></p>
+      </div>
+    </div>`;
+  const form = app.querySelector('form');
+  const err = form.querySelector('.form-error');
+  const showErr = (m) => { err.textContent = m; err.hidden = false; err.setAttribute('role', 'alert'); };
+  addPasswordToggles(form);
+  form.querySelector('#f-pw').focus();
+  app.querySelector('[data-logout]').addEventListener('click', async () => {
+    await api.post('/api/auth/logout').catch(() => {});
+    me = null; location.hash = ''; renderLogin();
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const pw = form.password.value, pw2 = form.password2.value;
+    if (pw.length < 8) return showErr('סיסמה חייבת להכיל לפחות 8 תווים');
+    if (pw !== pw2) return showErr('הסיסמאות אינן תואמות');
+    return busy(form.querySelector('[type=submit]'), async () => {
+      try {
+        me = (await api.post('/api/auth/set-password', { new_password: pw })).user;
+        toast('הסיסמה נשמרה ✓', 'ok');
+        await enter();
+      } catch (ex) { showErr(ex.message); }
+    });
+  });
+}
 
 // ---------- login / register (like תיאומון: full name is the login name) ----------
 async function renderLogin(mode = 'login') {
@@ -286,7 +338,7 @@ async function renderLogin(mode = 'login') {
 // ---------- shell ----------
 function shell(content) {
   const sub = kindText(me);
-  const tabList = isHQ() ? [['round', 'השבוע'], ['users', 'משתמשים'], ['history', 'היסטוריה']]
+  const tabList = isHQ() ? [['round', 'השבוע'], ['users', 'משתמשים'], ['history', 'היסטוריה'], ['form', 'עריכת הטופס']]
     : me.kind === 'officer' ? [...(me.role_keys || []).map((k) => [`sign-${k}`, `חתימות ${roleLabel(k)}`]), ...(viewsTab() ? [['view', 'פלוגות באחריותי']] : []), ...(me.can_manage_users ? [['users', 'משתמשים']] : [])]
     : null;
   const tabs = tabList ? `

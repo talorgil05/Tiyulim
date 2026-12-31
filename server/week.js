@@ -23,3 +23,11 @@ export function currentWeek(now = new Date()) {
   const week = 1 + Math.floor((thursday - jan1) / 86400000 / 7);
   return { year, week, starts_on: iso(monday), ends_on: iso(sunday) };
 }
+
+/** yyyyww of a week ({ year, week }). */
+export const weekKey = (w) => w.year * 100 + w.week;
+/** The week n weeks after (or before, n < 0) the week that contains `now`. */
+export function weekShift(now, n) {
+  const [y, m, d] = currentWeek(now).starts_on.split('-').map(Number);
+  return currentWeek(new Date(Date.UTC(y, m - 1, d + n * 7, 12)));   // noon UTC: the same date in Israel
+}

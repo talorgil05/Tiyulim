@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
-import { hashPassword, randomPassword } from './auth.js';
+import { hashPassword, randomPassword, tempPassword } from './auth.js';
 import { ROLES, COMPANIES } from './constants.js';
 import { normalizeName } from './names.js';
 
@@ -27,8 +27,8 @@ try {
   } else if (cmd === 'reset-password') {
     const name = normalizeName(arg1);
     if (!name) throw new Error('שימוש: npm run reset-password -- "<שם מלא>"');
-    const pw = randomPassword();
-    const r = await db.run('UPDATE users SET password_hash = ? WHERE full_name = ? AND deleted_at IS NULL', await hashPassword(pw), name);
+    const pw = tempPassword();
+    const r = await db.run('UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE full_name = ? AND deleted_at IS NULL', await hashPassword(pw), name);
     if (!r.changes) throw new Error('המשתמש לא נמצא');
     await db.run('DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE full_name = ?)', name);
     console.log(`סיסמה חדשה ל־${name}: ${pw}`);

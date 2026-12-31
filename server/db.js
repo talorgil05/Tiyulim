@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@libsql/client';
-import { LEGACY_ROLE_MAP, ROLE_KEYS } from './constants.js';
+import { LEGACY_ROLE_MAP, ROLE_KEYS, ROLES } from './constants.js';
 
 // Users log in with their full name (unique, like תיאומון). A new registration is "pending" until the
 // מג״ד gives it a permission. phone may be '' only for accounts created before phones were required.
@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS ${name} (
   req_kind TEXT,
   req_roles TEXT,
   req_company TEXT,
+  must_change_pw INTEGER NOT NULL DEFAULT 0,
   CHECK ((kind = 'officer') = (role_key IS NOT NULL)),
   CHECK ((kind = 'company') = (company_key IS NOT NULL))
 );`;
@@ -120,6 +121,29 @@ CREATE TABLE IF NOT EXISTS notes (
   author_name TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (round_id, company_key, role_key)
+);
+
+-- The rows of every area (the form itself). Seeded once from constants.js; after that the לשכה / מג״ד edit
+-- them in the app. item_key never changes (signatures point at it). A row shows only in the weeks
+-- from_week…until_week (yyyyww, NULL = open), so a change "from next week" leaves earlier weeks as they were.
+CREATE TABLE IF NOT EXISTS area_rows (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_key TEXT NOT NULL UNIQUE,
+  area_key TEXT NOT NULL,
+  label TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  from_week INTEGER,
+  until_week INTEGER
+);
+-- Who changed the form, when, and what.
+CREATE TABLE IF NOT EXISTS form_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  user_name TEXT NOT NULL,
+  area_key TEXT NOT NULL,
+  item_key TEXT,
+  action TEXT NOT NULL,
+  text TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -325,6 +349,23 @@ class RootDb extends Db {
   close() { this.#client.close(); }
 }
 
+/** v8: the form's rows move into the database (seeded once from constants.js), and "must change password". */
+async function migrateRowsV8(db) {
+  const userCols = (await db.all('PRAGMA table_info(users)')).map((c) => c.name);
+  if (!userCols.includes('must_change_pw')) await db.exec('ALTER TABLE users ADD COLUMN must_change_pw INTEGER NOT NULL DEFAULT 0;');
+  if (await db.get("SELECT 1 AS x FROM app_settings WHERE key = 'rows_seeded'")) return;
+  console.log('[migration] v8: שורות הטופס במסד הנתונים');
+  await db.tx(async (t) => {
+    for (const r of ROLES) {
+      for (const [i, it] of r.items.entries()) {
+        await t.run('INSERT OR IGNORE INTO area_rows (item_key, area_key, label, position, from_week, until_week) VALUES (?, ?, ?, ?, ?, ?)',
+          it.key, r.key, it.label, (i + 1) * 10, it.from ?? null, it.until ?? null);
+      }
+    }
+    await t.run("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rows_seeded', ?)", new Date().toISOString());
+  });
+}
+
 /** dbUrl: "libsql://…" (Turso) or a file path / "file:…" for local use. */
 export async function openDb(dbUrl, authToken) {
   let url = dbUrl;
@@ -345,6 +386,7 @@ export async function openDb(dbUrl, authToken) {
   await migrateWeeksV4(db);
   await migrateOfficeV7(db, client);
   await db.exec(SCHEMA);   // (again: the rebuild drops the users triggers)
+  await migrateRowsV8(db);
   // every officer's main area is also in user_roles (accounts from before several areas existed)
   await db.run(`INSERT OR IGNORE INTO user_roles (user_id, role_key)
     SELECT id, role_key FROM users WHERE kind = 'officer' AND role_key IS NOT NULL`);

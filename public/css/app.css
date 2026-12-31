@@ -520,3 +520,46 @@ html[data-theme="dark"] .pdf-overlay { background: rgba(14,21,36,.96); color: #E
 .sk-card { display: grid; gap: .5rem; padding: .9rem 1rem; margin-bottom: .6rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 .sk-row { display: flex; gap: .5rem; }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+
+/* ---------- עריכת הטופס (לשכה / מג״ד) ---------- */
+.fe-area select { font-weight: 700; }
+.fe-panel { display: grid; gap: .7rem; }
+.fe-head { display: flex; align-items: baseline; gap: .6rem; }
+.fe-head h2 { margin: 0; font-size: 1.2rem; color: var(--navy); flex: 1; }
+.fe-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.fe-row { display: flex; align-items: center; gap: .6rem; padding: .5rem .6rem .5rem .5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.fe-row.is-next { border-style: dashed; border-color: var(--ok-line); background: var(--ok-soft); }
+.fe-row.is-ending { border-style: dashed; background: var(--bg); }
+.fe-row.is-ending .fe-label { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(0,0,0,.25); }
+.fe-n { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--navy-soft); color: var(--navy); font-weight: 800; font-size: .82rem; }
+.fe-label { flex: 1; min-width: 0; font-weight: 700; }
+.fe-tag { display: inline-block; margin-inline-start: .3rem; padding: 0 .45rem; border-radius: 999px; font-size: .75rem; font-weight: 700; text-decoration: none; vertical-align: 1px; }
+.fe-tag.next { background: #fff; color: var(--ok); border: 1px solid var(--ok-line); }
+.fe-tag.end { background: #fff; color: var(--orange-ink); border: 1px solid var(--orange); }
+.fe-act { flex: none; display: flex; gap: .15rem; }
+.fe-ic { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.fe-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fe-ic:hover:not(:disabled) { background: var(--navy-soft); color: var(--navy); }
+.fe-ic.danger:hover { background: var(--bad-soft); color: var(--bad); }
+.fe-ic:disabled { opacity: .25; cursor: default; }
+.fe-add { justify-self: start; }
+.fe-when { border: 0; padding: 0; margin: .4rem 0 0; display: grid; gap: .4rem; }
+.fe-when legend { font-weight: 600; font-size: .95rem; margin-bottom: .3rem; }
+.fe-when label { position: relative; display: block; }
+.fe-when input { position: absolute; opacity: 0; }
+.fe-when span { display: grid; gap: .1rem; padding: .6rem .8rem; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; }
+.fe-when small { color: var(--muted); font-size: .85rem; }
+.fe-when input:checked + span { border-color: var(--navy); background: var(--navy-soft); }
+.fe-when input:focus-visible + span { outline: 3px solid var(--orange); outline-offset: 2px; }
+.fe-warn { color: var(--orange-ink); font-weight: 700; }
+.fe-log { margin-top: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: .2rem .9rem; }
+.fe-log summary { cursor: pointer; padding: .55rem 0; font-weight: 700; color: var(--ink-2); }
+.fe-log ul { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .45rem; }
+.fe-log li { display: grid; font-size: .92rem; }
+.fe-log small { color: var(--muted); }
+@media (max-width: 520px) { .fe-row { flex-wrap: wrap; } .fe-act { width: 100%; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: .3rem; } }
+
+/* ---------- new password after a reset ---------- */
+.setpw-lead { margin: 0 0 1rem; font-weight: 600; color: var(--ink-2); }
+.link-btn { border: 0; background: none; padding: 0; color: var(--navy); font-weight: 700; text-decoration: underline; cursor: pointer; }
+.tag.lock { background: var(--pending-soft); color: var(--pending); }

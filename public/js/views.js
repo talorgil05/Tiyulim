@@ -51,7 +51,8 @@ export async function renderUsers(ctx) {
       <article class="user-card ${u.kind === 'pending' && u.active ? 'is-pending' : ''} ${u.active ? '' : 'off'}" data-user="${u.id}">
         <div class="user-top"><b>${esc(u.full_name)}</b>${u.id === me.id ? ' <span class="tag">את/ה</span>' : ''}
           <span class="tag ${u.kind === 'pending' ? 'pend' : ''}">${esc(kindText(u))}</span>
-          ${u.active ? '' : '<span class="tag off">מושבת</span>'}</div>
+          ${u.active ? '' : '<span class="tag off">מושבת</span>'}
+          ${u.must_change_password && u.active ? '<span class="tag lock">🔒 ממתין להחלפת סיסמה</span>' : ''}</div>
         <div class="user-meta"><span>📱 ${phoneLink(u.phone)}</span><span>נרשם ${esc(fmtStamp(u.created_at))}</span></div>
         ${u.view_companies?.length ? `<div class="req-line">👁 צופה ב: <b>${esc(u.view_companies.map(coName).join(' · '))}</b></div>` : ''}
         ${u.request && u.active ? `<div class="req-line">🙋 ביקש: <b>${esc(u.request.kind === 'officer' ? `קצין מטה · ${u.request.label}` : u.request.label)}</b></div>` : ''}
@@ -173,8 +174,9 @@ export async function renderUsers(ctx) {
         openSheet({
           title: `סיסמה זמנית ל${u.full_name}`,
           body: `<p>מסרו אותה באופן אישי. היא מוצגת פעם אחת בלבד:</p><p class="temp-pw ltr">${esc(password)}</p>
-            <p class="small muted">נכנסים עם השם המלא <b>${esc(u.full_name)}</b>, ואפשר להחליף אותה במסך הפרופיל.</p>`,
+            <p class="small muted">נכנסים עם השם המלא <b>${esc(u.full_name)}</b>. בכניסה הראשונה הוא יתבקש לבחור סיסמה משלו.</p>`,
           foot: '<button class="btn btn-primary" data-close>סגירה</button>',
+          onClose: reload,
         });
       } catch (ex) { toast(ex.message, 'error'); }
     }

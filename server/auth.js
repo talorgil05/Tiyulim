@@ -39,6 +39,11 @@ export function randomPassword() {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
 }
 
+/** A temporary password after a reset: 8 digits, easy to read out over the phone. */
+export function tempPassword() {
+  return String(crypto.randomInt(0, 1e8)).padStart(8, '0');
+}
+
 /** Very small in-memory limiter for login attempts. */
 export class AttemptLimiter {
   constructor({ max = 8, windowMs = 10 * 60 * 1000 } = {}) {

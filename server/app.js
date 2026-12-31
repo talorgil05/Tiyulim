@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
-import { hashPassword, verifyPassword, dummyVerify, newToken, tokenHash, randomPassword, AttemptLimiter } from './auth.js';
-import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, weekNum, itemsIn, canManageUsers, roleKeysOf, signAreasOf, OFFICER_ROLE_KEYS, OFFICE_AREAS, isHQ, canViewCompany } from './constants.js';
+import { hashPassword, verifyPassword, dummyVerify, newToken, tokenHash, tempPassword, AttemptLimiter } from './auth.js';
+import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, roleApplies, weekNum, itemsIn, canManageUsers, roleKeysOf, signAreasOf, OFFICER_ROLE_KEYS, OFFICE_AREAS, isHQ, canViewCompany } from './constants.js';
 import { normalizeName, isValidName, NAME_TAKEN_MSG } from './names.js';
-import { currentWeek } from './week.js';
+import { currentWeek, weekKey, weekShift } from './week.js';
 import { registerUploads } from './uploads.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,7 +53,7 @@ const publicUser = (u) => {
     id: u.id, full_name: u.full_name, phone: u.phone, kind: u.kind, kind_label: KIND_LABEL[u.kind],
     role_key: keys[0] ?? null, role_keys: keys, role_label: keys.length ? keys.map((k) => ROLE_LABEL[k]).join(' + ') : null,
     company_key: u.company_key, active: !!u.active, created_at: u.created_at, onboarded: !!u.onboarded_at, can_manage_users: canManageUsers(u),
-    request: requestOf(u),
+    request: requestOf(u), must_change_password: !!u.must_change_pw,
     view_companies: u.kind === 'officer' ? (u.view_companies || []) : [],
   };
 };
@@ -226,6 +226,19 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     return n ? { text: n.text, author_name: n.author_name, updated_at: n.updated_at } : null;
   };
 
+  /**
+   * The form's rows, from the database (the לשכה / מג״ד edit them): { roles: the areas with their rows,
+   * item: row key → { key, label, role_key }, rolesFor(company), role(areaKey) }.
+   */
+  async function catalog(h = db) {
+    const rows = await h.all('SELECT * FROM area_rows ORDER BY position, id');
+    const by = {};
+    for (const r of rows) (by[r.area_key] ||= []).push({ key: r.item_key, label: r.label, from: r.from_week, until: r.until_week });
+    const roles = ROLES.map((r) => ({ ...r, items: by[r.key] || [] }));
+    const item = Object.fromEntries(rows.map((r) => [r.item_key, { key: r.item_key, label: r.label, role_key: r.area_key }]));
+    return { roles, item, rolesFor: (c) => roles.filter((r) => !r.only || r.only.includes(c)), role: (k) => roles.find((r) => r.key === k) };
+  }
+
   async function forms(roundId, companies) {
     const sigs = roundId ? await db.all('SELECT * FROM signatures WHERE round_id = ?', roundId) : [];
     const apps = roundId ? await db.all('SELECT * FROM approvals WHERE round_id = ?', roundId) : [];
@@ -233,9 +246,10 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     const contacts = await contactsByArea();
     const round = roundId ? await db.get('SELECT * FROM rounds WHERE id = ?', roundId) : null;
     const wk = weekNum(round || currentWeek(clock()));
+    const cat = await catalog();
     return companies.map((c) => {
       const mine = sigs.filter((x) => x.company_key === c);
-      const areas = rolesFor(c).map((r) => {
+      const areas = cat.rolesFor(c).map((r) => {
         const items = itemsIn(r, wk).map((it) => {
           const s = mine.find((x) => x.item_key === it.key);
           return { key: it.key, label: it.label, signed: !!s, signer_name: s?.signer_name ?? null, signed_at: s?.signed_at ?? null, by_admin: !!s?.by_admin };
@@ -272,9 +286,11 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   const route = (method, pattern, kinds, handler, opts = {}) => {
     const keys = [];
     const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-    routes.push({ method, re, keys, kinds, handler, maxBody: opts.maxBody });
+    routes.push({ method, pattern, re, keys, kinds, handler, maxBody: opts.maxBody });
   };
   const PUBLIC = 'public';
+  // with a temporary password (after a reset), only these work until he chooses his own
+  const MUST_CHANGE_OK = new Set(['GET /api/auth/me', 'POST /api/auth/set-password', 'GET /api/version']);
   const ANY = null;
   const ADMIN = ['admin'];          // the final approval — the מג״ד only
   const HQ = (u) => isHQ(u);         // מג״ד or לשכה: see everything, edit past weeks
@@ -283,7 +299,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   const USER_MANAGERS = (u) => canManageUsers(u);
 
   route('GET', '/api/health', PUBLIC, async () => ({ ok: (await db.get('SELECT 1 AS x')).x === 1, storage: db.storage }));
-  route('GET', '/api/meta', PUBLIC, async () => ({ roles: ROLES, companies: COMPANIES, kinds: KINDS.map((k) => ({ key: k, label: KIND_LABEL[k] })) }));
+  route('GET', '/api/meta', PUBLIC, async () => ({ roles: (await catalog()).roles.map((r) => ({ ...r, items: itemsIn(r, weekKey(currentWeek(clock()))) })), companies: COMPANIES, kinds: KINDS.map((k) => ({ key: k, label: KIND_LABEL[k] })) }));
   /** Screens poll this every few seconds and reload only when the number moved. */
   route('GET', '/api/version', ANY, async () => ({ version: Number((await db.get("SELECT value FROM app_settings WHERE key = 'version'"))?.value || 0) }));
   route('GET', '/api/setup/status', PUBLIC, async () => ({ open: await setupOpen() }));
@@ -381,10 +397,27 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     const pw = password(body.new_password);
     const keep = tokenHash(parseCookies(req)[COOKIE] || '');
     await db.tx(async (t) => {
-      await t.run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(pw), user.id);
+      await t.run('UPDATE users SET password_hash = ?, must_change_pw = 0 WHERE id = ?', await hashPassword(pw), user.id);
       await t.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', user.id, keep);
     });
     return { ok: true };
+  });
+
+  /**
+   * After a password reset: the user logged in with the temporary password and must choose his own before
+   * anything else (every other request is refused until then). No need to type the temporary one again.
+   */
+  route('POST', '/api/auth/set-password', ANY, async ({ user, body, req }) => {
+    if (!user.must_change_pw) throw conflict('אין צורך להחליף סיסמה', 'not_needed');
+    const pw = password(body.new_password);
+    if (await verifyPassword(pw, user.password_hash)) throw bad('הסיסמה החדשה חייבת להיות שונה מהסיסמה הזמנית', 'same_password');
+    const keep = tokenHash(parseCookies(req)[COOKIE] || '');
+    await db.tx(async (t) => {
+      await t.run('UPDATE users SET password_hash = ?, must_change_pw = 0 WHERE id = ?', await hashPassword(pw), user.id);
+      await t.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', user.id, keep);
+    });
+    await changed();
+    return { user: publicUser(await userById(user.id)) };
   });
 
   /** The first-login tour was completed or skipped: don't show it again, on any device. */
@@ -431,8 +464,9 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   route('POST', '/api/sign', ['officer', 'office'], async ({ user, body }) => {
     const c = companyKey(body.company);
     const mine = signAreasOf(user);
+    const cat = await catalog();
     // which of my areas: the row's area, else the one named in the request, else my only area
-    let role = body.item !== undefined ? ITEM[body.item]?.role_key : body.role;
+    let role = body.item !== undefined ? cat.item[body.item]?.role_key : body.role;
     if (body.item !== undefined && !role) throw bad('שורה לא קיימת', 'item');
     if (body.role !== undefined && body.item !== undefined && body.role !== role) throw new HttpError(403, 'אפשר לחתום רק בשם התפקיד שלך', 'wrong_role');
     if (role === undefined) {
@@ -445,7 +479,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     await ensureCurrentRound();
     await db.tx(async (t) => {
       const r = await signableRound(t, body.round_id);
-      const inWeek = itemsIn(ROLES.find((x) => x.key === role), weekNum(r)).map((it) => it.key);
+      const inWeek = itemsIn(cat.role(role), weekNum(r)).map((it) => it.key);
       if (body.item !== undefined && !inWeek.includes(body.item)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
       const keys = body.item !== undefined ? [body.item] : inWeek;
       const at = nowIso();
@@ -493,7 +527,8 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
    */
   route('POST', '/api/sign/undo', ['officer', 'office'], async ({ user, body }) => {
     const c = companyKey(body.company);
-    const items = Array.isArray(body.items) ? body.items.filter((k) => ITEM[k]) : [];
+    const cat = await catalog();
+    const items = Array.isArray(body.items) ? body.items.filter((k) => cat.item[k]) : [];
     if (!items.length) throw bad('אין מה לבטל', 'items');
     const since = new Date(clock().getTime() - (UNDO_SECONDS + UNDO_GRACE) * 1000).toISOString();
     let removed = 0;
@@ -518,7 +553,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     await ensureCurrentRound();
     await db.tx(async (t) => {
       const r = await anyRound(t, body.round_id);
-      const needed = rolesFor(c).flatMap((ro) => itemsIn(ro, weekNum(r)).map((it) => it.key));
+      const needed = (await catalog(t)).rolesFor(c).flatMap((ro) => itemsIn(ro, weekNum(r)).map((it) => it.key));
       const have = new Set((await t.all('SELECT item_key FROM signatures WHERE round_id = ? AND company_key = ?', r.id, c)).map((x) => x.item_key));
       const n = needed.filter((k) => have.has(k)).length;
       if (n < needed.length) throw conflict(`חסרות חתימות (${n}/${needed.length}). אי אפשר לאשר עדיין`, 'missing_signatures');
@@ -559,12 +594,13 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
    */
   route('POST', '/api/rounds/:id/mark', HQ, async ({ user, params, body }) => {
     const c = companyKey(body.company);
-    const it = ITEM[body.item];
+    const cat = await catalog();
+    const it = cat.item[body.item];
     if (!it) throw bad('שורה לא קיימת', 'item');
     if (!roleApplies(it.role_key, c)) throw conflict('התחום הזה לא רלוונטי לפלוגה הזו', 'not_relevant');
     await db.tx(async (t) => {
       const r = await anyRound(t, params.id);
-      if (!itemsIn(ROLES.find((x) => x.key === it.role_key), weekNum(r)).some((x) => x.key === it.key)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
+      if (!itemsIn(cat.role(it.role_key), weekNum(r)).some((x) => x.key === it.key)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
       const res = await t.run(`INSERT OR IGNORE INTO signatures (round_id, company_key, item_key, role_key, user_id, signer_name, signed_at, by_admin)
         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`, r.id, c, it.key, it.role_key, user.id, user.full_name, nowIso());
       if (!res.changes) throw conflict('השורה הזו כבר חתומה', 'already_signed');
@@ -575,7 +611,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
 
   route('POST', '/api/rounds/:id/unmark', HQ, async ({ params, body }) => {
     const c = companyKey(body.company);
-    if (!ITEM[body.item]) throw bad('שורה לא קיימת', 'item');
+    if (!(await catalog()).item[body.item]) throw bad('שורה לא קיימת', 'item');
     await db.tx(async (t) => {
       const r = await anyRound(t, params.id);
       const s = await t.get('SELECT * FROM signatures WHERE round_id = ? AND company_key = ? AND item_key = ?', r.id, c, body.item);
@@ -616,6 +652,114 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   });
 
   // --- מג״ד: users and permissions ---
+  // --- editing the form (לשכה / מג״ד): add, remove, reword and reorder the rows of an area ---
+  const rowLabel = (v) => {
+    const s2 = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+    if (s2.length < 2 || s2.length > 120) throw bad('טקסט השורה: 2–120 תווים', 'label');
+    return s2;
+  };
+  const areaOf = (k) => {
+    const r = ROLES.find((x) => x.key === k);
+    if (!r) throw bad('תחום לא קיים', 'area');
+    return r;
+  };
+  /** when: 'now' (from this week) or 'next' (from next week). */
+  const weeksFor = (when) => {
+    if (when !== 'now' && when !== 'next') throw bad('יש לבחור מתי השינוי מתחיל', 'when');
+    const now = weekKey(currentWeek(clock())), next = weekKey(weekShift(clock(), 1)), prev = weekKey(weekShift(clock(), -1));
+    return { now, next, prev, start: when === 'now' ? now : next, text: when === 'now' ? 'מהשבוע הזה' : 'מהשבוע הבא' };
+  };
+  const rowByKey = async (t, key) => {
+    const r = await t.get('SELECT * FROM area_rows WHERE item_key = ?', key);
+    if (!r) throw notFound('השורה לא נמצאה');
+    return r;
+  };
+  const logChange = (t, user, area, item, action, text) => t.run('INSERT INTO form_changes (at, user_name, area_key, item_key, action, text) VALUES (?, ?, ?, ?, ?, ?)',
+    nowIso(), user.full_name, area, item, action, text);
+  /** The rows of each area as they are now or will be from next week (rows already removed are left out). */
+  route('GET', '/api/form-rows', HQ, async () => {
+    const cat = await catalog();
+    const now = weekKey(currentWeek(clock()));
+    const areas = cat.roles.map((r) => ({
+      key: r.key, label: r.label, only: r.only, office: r.office,
+      rows: r.items.filter((it) => !it.until || it.until >= now).map((it) => ({
+        key: it.key, label: it.label, starts_next: !!it.from && it.from > now, ends_now: !!it.until,
+      })),
+    }));
+    const changes = await db.all('SELECT at, user_name, area_key, action, text FROM form_changes ORDER BY id DESC LIMIT 60');
+    return { areas, changes, week: currentWeek(clock()), next_week: weekShift(clock(), 1) };
+  });
+  route('POST', '/api/form-rows', HQ, async ({ user, body }) => {
+    const area = areaOf(body.area);
+    const label = rowLabel(body.label);
+    const w = weeksFor(body.when);
+    await db.tx(async (t) => {
+      const n = (await t.get('SELECT COALESCE(MAX(id), 0) + 1 AS n FROM area_rows')).n;
+      const pos = (await t.get('SELECT COALESCE(MAX(position), 0) + 10 AS p FROM area_rows WHERE area_key = ?', area.key)).p;
+      const key = `${area.key}.r${n}`;
+      await t.run('INSERT INTO area_rows (item_key, area_key, label, position, from_week) VALUES (?, ?, ?, ?, ?)', key, area.key, label, pos, w.start);
+      await logChange(t, user, area.key, key, 'add', `נוספה השורה "${label}" ${w.text}`);
+    });
+    await changed();
+    return { ok: true };
+  });
+  route('POST', '/api/form-rows/:key/remove', HQ, async ({ user, params, body }) => {
+    const w = weeksFor(body.when);
+    await db.tx(async (t) => {
+      const row = await rowByKey(t, params.key);
+      if (row.until_week && row.until_week < w.now) throw conflict('השורה הזו כבר הורדה', 'removed');
+      const until = body.when === 'now' ? w.prev : w.now;   // the last week it still shows
+      const used = await t.get('SELECT 1 AS x FROM signatures WHERE item_key = ? LIMIT 1', row.item_key);
+      if (row.from_week && row.from_week > until && !used) await t.run('DELETE FROM area_rows WHERE id = ?', row.id);   // never shown: gone
+      else await t.run('UPDATE area_rows SET until_week = ? WHERE id = ?', until, row.id);
+      await logChange(t, user, row.area_key, row.item_key, 'remove', row.from_week && row.from_week > w.now
+        ? `בוטלה ההוספה של השורה "${row.label}"` : `הורדה השורה "${row.label}" ${w.text}`);
+    });
+    await changed();
+    return { ok: true };
+  });
+  /** Take back a removal that starts next week. */
+  route('POST', '/api/form-rows/:key/restore', HQ, async ({ user, params }) => {
+    const now = weekKey(currentWeek(clock()));
+    await db.tx(async (t) => {
+      const row = await rowByKey(t, params.key);
+      if (!row.until_week || row.until_week < now) throw conflict('אפשר להחזיר רק שורה שעוד לא ירדה', 'not_scheduled');
+      await t.run('UPDATE area_rows SET until_week = NULL WHERE id = ?', row.id);
+      await logChange(t, user, row.area_key, row.item_key, 'restore', `בוטלה ההורדה של השורה "${row.label}"`);
+    });
+    await changed();
+    return { ok: true };
+  });
+  /** A rewording shows in every week (also past ones): it is a correction, not a new row. */
+  route('POST', '/api/form-rows/:key/rename', HQ, async ({ user, params, body }) => {
+    const label = rowLabel(body.label);
+    await db.tx(async (t) => {
+      const row = await rowByKey(t, params.key);
+      if (row.label === label) return;
+      await t.run('UPDATE area_rows SET label = ? WHERE id = ?', label, row.id);
+      await logChange(t, user, row.area_key, row.item_key, 'rename', `"${row.label}" שונה ל־"${label}"`);
+    });
+    await changed();
+    return { ok: true };
+  });
+  route('POST', '/api/form-rows/:key/move', HQ, async ({ params, body }) => {
+    const dir = body.dir === 'up' ? -1 : body.dir === 'down' ? 1 : 0;
+    if (!dir) throw bad('כיוון לא תקין', 'dir');
+    const now = weekKey(currentWeek(clock()));
+    await db.tx(async (t) => {
+      const row = await rowByKey(t, params.key);
+      const list = (await t.all('SELECT * FROM area_rows WHERE area_key = ? ORDER BY position, id', row.area_key)).filter((r) => !r.until_week || r.until_week >= now);
+      const i = list.findIndex((r) => r.id === row.id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      // the rows already removed keep their place after the visible ones (they only show in past weeks)
+      for (const [n, r] of list.entries()) await t.run('UPDATE area_rows SET position = ? WHERE id = ?', (n + 1) * 10, r.id);
+    });
+    await changed();
+    return { ok: true };
+  });
+
   route('GET', '/api/users', USER_MANAGERS, async () => {
     const rows = await db.all(`SELECT * FROM users WHERE deleted_at IS NULL
       ORDER BY (kind = 'pending' AND active = 1) DESC, active DESC, kind, company_key, role_key, full_name`);
@@ -702,13 +846,14 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
   };
 
   route('POST', '/api/users/:id/reset-password', USER_MANAGERS, async ({ user, params }) => {
-    const pw = randomPassword();
+    const pw = tempPassword();   // 8 digits, easy to read out; he must choose his own at the next login
     await db.tx(async (t) => {
       const u = await targetUser(t, params.id);
       guardManagerTarget(user, u);
-      await t.run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(pw), u.id);
+      await t.run('UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE id = ?', await hashPassword(pw), u.id);
       await t.run('DELETE FROM sessions WHERE user_id = ?', u.id);
     });
+    await changed();   // the users tab shows "waiting for a new password"
     return { password: pw };
   });
 
@@ -804,6 +949,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
       if (rt.kinds !== PUBLIC) {
         user = await currentUser(req);
         if (!user) throw new HttpError(401, 'יש להתחבר מחדש', 'unauthenticated');
+        if (user.must_change_pw && !MUST_CHANGE_OK.has(`${rt.method} ${rt.pattern}`)) throw new HttpError(403, 'יש לבחור סיסמה חדשה לפני שממשיכים', 'must_change_password');
         if (typeof rt.kinds === 'function') { if (!rt.kinds(user)) throw forbidden(); }
         else if (rt.kinds && !rt.kinds.includes(user.kind)) throw forbidden();
       }
