@@ -471,6 +471,14 @@ test('לשכה: everything the מג״ד has except the final approval', async ()
   const officeId = await idOf('לשכת המג״ד');
   // only מג״ד / לשכה give לשכה — not תקשוב
   assert.equal((await officers.tikshuv.patch(`/api/users/${officeId}`, { kind: 'office' })).data.code, 'office_only');
+  // …but someone who registered and asked for לשכה: תקשוב may approve that request
+  const asked = await client().post('/api/auth/register', { full_name: 'מבקש לשכה', phone: nextPhone(), password: PW, request_kind: 'office' });
+  assert.deepEqual(asked.data.user.request, { kind: 'office', label: 'לשכה' });
+  const askedId = await idOf('מבקש לשכה');
+  assert.equal((await officers.tikshuv.patch(`/api/users/${askedId}`, { kind: 'office' })).data.user.kind, 'office');
+  // once he is לשכה, תקשוב can't change him any more
+  assert.equal((await officers.tikshuv.patch(`/api/users/${askedId}`, { kind: 'pending' })).data.code, 'office_only');
+  await admin.post(`/api/users/${askedId}/delete`, { confirm_name: 'מבקש לשכה' });
   const given = await admin.patch(`/api/users/${officeId}`, { kind: 'office' });
   assert.equal(given.status, 200);
   assert.equal(given.data.user.kind_label, 'לשכה');

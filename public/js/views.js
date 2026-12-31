@@ -23,6 +23,8 @@ export async function renderUsers(ctx) {
   const isAdmin = me.kind === 'admin';
   const isOffice = me.kind === 'office';
   const canEdit = (u) => isAdmin || (u.kind !== 'admin' && u.id !== me.id && (isOffice || u.kind !== 'office'));
+  // תקשוב may also approve a request for לשכה (but not give לשכה otherwise)
+  const canApprove = (u) => canEdit(u) && u.kind === 'pending';
   const active = users.filter((u) => u.active);
   const pending = active.filter((u) => u.kind === 'pending');
   const missRoles = meta.roles.filter((r) => !r.office && !active.some((u) => (u.role_keys || []).includes(r.key))).map((r) => r.label);
@@ -54,7 +56,7 @@ export async function renderUsers(ctx) {
         ${u.view_companies?.length ? `<div class="req-line">👁 צופה ב: <b>${esc(u.view_companies.map(coName).join(' · '))}</b></div>` : ''}
         ${u.request && u.active ? `<div class="req-line">🙋 ביקש: <b>${esc(u.request.kind === 'officer' ? `קצין מטה · ${u.request.label}` : u.request.label)}</b></div>` : ''}
         <div class="btn-row">
-          ${u.request && u.active && canEdit(u) ? '<button type="button" class="btn btn-sm btn-ok-solid" data-approve-req>✓ אישור הבקשה</button>' : ''}
+          ${u.request && u.active && canApprove(u) ? '<button type="button" class="btn btn-sm btn-ok-solid" data-approve-req>✓ אישור הבקשה</button>' : ''}
           ${canEdit(u) ? '<button type="button" class="btn btn-sm btn-primary" data-perm>שינוי הרשאה</button>' : ''}
           ${(isAdmin || (isOffice && canEdit(u))) && u.id !== me.id ? `<button type="button" class="btn btn-sm ${u.active ? 'btn-danger' : ''}" data-toggle>${u.active ? 'השבתה' : 'הפעלה'}</button>` : ''}
           ${canEdit(u) ? '<button type="button" class="btn btn-sm" data-reset>איפוס סיסמה</button>' : ''}
@@ -150,7 +152,7 @@ export async function renderUsers(ctx) {
     const ok = e.target.closest('[data-approve-req]');
     if (ok) {
       const r = u.request;
-      const body = r.kind === 'officer' ? { kind: 'officer', role_keys: r.role_keys } : { kind: 'company', company_key: r.company_key };
+      const body = r.kind === 'officer' ? { kind: 'officer', role_keys: r.role_keys } : r.kind === 'office' ? { kind: 'office' } : { kind: 'company', company_key: r.company_key };
       return busy(ok, async () => {
         try { const { user } = await api.patch(`/api/users/${u.id}`, body); toast(`${user.full_name}: ${kindText(user)} ✓`, 'ok'); reload(); }
         catch (ex) { toast(ex.message, 'error'); }

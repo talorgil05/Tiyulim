@@ -60,6 +60,7 @@ const publicUser = (u) => {
 /** The role a pending user asked for at registration (null once he got a permission). */
 function requestOf(u) {
   if (u.kind !== 'pending' || !u.req_kind) return null;
+  if (u.req_kind === 'office') return { kind: 'office', label: 'לשכה' };
   if (u.req_kind === 'company') return { kind: 'company', company_key: u.req_company, label: u.req_company === 'מפקדה' ? 'מפקדה' : `פלוגה ${u.req_company}` };
   const keys = ROLE_KEYS.filter((k) => String(u.req_roles || '').split(',').includes(k));
   return { kind: 'officer', role_keys: keys, label: keys.map((k) => ROLE_LABEL[k]).join(' + ') };
@@ -306,8 +307,10 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
         ask = { kind: 'officer', roles: keys.join(','), company: null };
       } else if (body.request_kind === 'company') {
         ask = { kind: 'company', roles: null, company: companyKey(body.company_key) };
+      } else if (body.request_kind === 'office') {
+        ask = { kind: 'office', roles: null, company: null };   // still only a request: someone approves it
       } else {
-        throw bad('יש לבחור אם את/ה קצין מטה או משתמש פלוגתי', 'request');
+        throw bad('יש לבחור מי את/ה: קצין מטה, משתמש פלוגתי או לשכה', 'request');
       }
     }
     if (await db.get('SELECT 1 AS x FROM users WHERE full_name = ?', data.full_name)) throw conflict(NAME_TAKEN_MSG, 'name_taken');
@@ -647,8 +650,10 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
         if (body.kind === 'admin' || u.kind === 'admin') throw noAdmin();
         if (u.id === user.id) throw new HttpError(403, 'את ההרשאה שלך יכול לשנות רק המג״ד', 'self');
         if (user.kind !== 'office') {
-          // תקשוב: no לשכה (it would give more than he has), no turning accounts on/off
-          if (body.kind === 'office' || u.kind === 'office') throw new HttpError(403, 'רק המג״ד או הלשכה יכולים לתת או לשנות הרשאת לשכה', 'office_only');
+          // תקשוב: no לשכה (it would give more than he has), no turning accounts on/off — except approving
+          // the request of someone who registered and asked for לשכה
+          const approvesOfficeRequest = body.kind === 'office' && u.kind === 'pending' && u.req_kind === 'office';
+          if ((body.kind === 'office' && !approvesOfficeRequest) || u.kind === 'office') throw new HttpError(403, 'רק המג״ד או הלשכה יכולים לתת או לשנות הרשאת לשכה', 'office_only');
           if (body.active !== undefined) throw forbidden();
         }
       }

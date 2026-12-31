@@ -200,6 +200,7 @@ async function renderLogin(mode = 'login') {
             <div class="who-pick">
               <label><input type="radio" name="request_kind" value="officer"><span>קצין מטה</span></label>
               <label><input type="radio" name="request_kind" value="company"><span>משתמש פלוגתי</span></label>
+              <label><input type="radio" name="request_kind" value="office"><span>לשכה</span></label>
             </div>
             <div data-req="officer" hidden>
               <span class="hint">סמנו את התחום שלכם (אפשר יותר מאחד)</span>
@@ -249,7 +250,7 @@ async function renderLogin(mode = 'login') {
       delete fd.password2;
       fd.role_keys = [...form.querySelectorAll('input[name=role_keys]:checked')].map((c) => c.value);
       if (!fd.setup_code) {
-        if (!fd.request_kind) return showErr('יש לבחור אם את/ה קצין מטה או משתמש פלוגתי');
+        if (!fd.request_kind) return showErr('יש לבחור מי את/ה: קצין מטה, משתמש פלוגתי או לשכה');
         if (fd.request_kind === 'officer' && !fd.role_keys.length) return showErr('יש לסמן לפחות תחום אחד');
         if (fd.request_kind === 'company' && !fd.company_key) return showErr('יש לבחור פלוגה');
       }
