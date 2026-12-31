@@ -352,7 +352,11 @@ class RootDb extends Db {
 /** v8: the form's rows move into the database (seeded once from constants.js), and "must change password". */
 async function migrateRowsV8(db) {
   const userCols = (await db.all('PRAGMA table_info(users)')).map((c) => c.name);
-  if (!userCols.includes('must_change_pw')) await db.exec('ALTER TABLE users ADD COLUMN must_change_pw INTEGER NOT NULL DEFAULT 0;');
+  if (!userCols.includes('must_change_pw')) {
+    // two instances may start at once (serverless): the second one finds the column already there
+    try { await db.exec('ALTER TABLE users ADD COLUMN must_change_pw INTEGER NOT NULL DEFAULT 0;'); }
+    catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
+  }
   if (await db.get("SELECT 1 AS x FROM app_settings WHERE key = 'rows_seeded'")) return;
   console.log('[migration] v8: שורות הטופס במסד הנתונים');
   await db.tx(async (t) => {

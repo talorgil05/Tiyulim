@@ -239,13 +239,16 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     return { roles, item, rolesFor: (c) => roles.filter((r) => !r.only || r.only.includes(c)), role: (k) => roles.find((r) => r.key === k) };
   }
 
+  /** yyyyww of a round; an old round from before the weekly forms (no week) by the day it opened; no round: this week. */
+  const roundWeek = (r) => (r?.iso_week ? weekNum(r) : weekKey(currentWeek(r?.opened_at ? new Date(r.opened_at) : clock())));
+
   async function forms(roundId, companies) {
     const sigs = roundId ? await db.all('SELECT * FROM signatures WHERE round_id = ?', roundId) : [];
     const apps = roundId ? await db.all('SELECT * FROM approvals WHERE round_id = ?', roundId) : [];
     const notes = roundId ? await db.all('SELECT * FROM notes WHERE round_id = ?', roundId) : [];
     const contacts = await contactsByArea();
     const round = roundId ? await db.get('SELECT * FROM rounds WHERE id = ?', roundId) : null;
-    const wk = weekNum(round || currentWeek(clock()));
+    const wk = roundWeek(round);
     const cat = await catalog();
     return companies.map((c) => {
       const mine = sigs.filter((x) => x.company_key === c);
@@ -479,7 +482,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     await ensureCurrentRound();
     await db.tx(async (t) => {
       const r = await signableRound(t, body.round_id);
-      const inWeek = itemsIn(cat.role(role), weekNum(r)).map((it) => it.key);
+      const inWeek = itemsIn(cat.role(role), roundWeek(r)).map((it) => it.key);
       if (body.item !== undefined && !inWeek.includes(body.item)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
       const keys = body.item !== undefined ? [body.item] : inWeek;
       const at = nowIso();
@@ -553,7 +556,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     await ensureCurrentRound();
     await db.tx(async (t) => {
       const r = await anyRound(t, body.round_id);
-      const needed = (await catalog(t)).rolesFor(c).flatMap((ro) => itemsIn(ro, weekNum(r)).map((it) => it.key));
+      const needed = (await catalog(t)).rolesFor(c).flatMap((ro) => itemsIn(ro, roundWeek(r)).map((it) => it.key));
       const have = new Set((await t.all('SELECT item_key FROM signatures WHERE round_id = ? AND company_key = ?', r.id, c)).map((x) => x.item_key));
       const n = needed.filter((k) => have.has(k)).length;
       if (n < needed.length) throw conflict(`חסרות חתימות (${n}/${needed.length}). אי אפשר לאשר עדיין`, 'missing_signatures');
@@ -600,7 +603,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     if (!roleApplies(it.role_key, c)) throw conflict('התחום הזה לא רלוונטי לפלוגה הזו', 'not_relevant');
     await db.tx(async (t) => {
       const r = await anyRound(t, params.id);
-      if (!itemsIn(cat.role(it.role_key), weekNum(r)).some((x) => x.key === it.key)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
+      if (!itemsIn(cat.role(it.role_key), roundWeek(r)).some((x) => x.key === it.key)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
       const res = await t.run(`INSERT OR IGNORE INTO signatures (round_id, company_key, item_key, role_key, user_id, signer_name, signed_at, by_admin)
         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`, r.id, c, it.key, it.role_key, user.id, user.full_name, nowIso());
       if (!res.changes) throw conflict('השורה הזו כבר חתומה', 'already_signed');

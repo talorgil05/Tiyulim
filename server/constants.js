@@ -4,6 +4,9 @@
 export const HACHSHI = ['א', 'ב', 'ג', 'ד', 'ה', 'עיט'];
 export const HACHSHAM = ['601', '603', '605', '607'];
 
+// NOTE: these rows are only the starting point. On the first start they are copied into the database
+// (table area_rows, migration v8), and from then on the לשכה / מג״ד edit them in the app ("עריכת הטופס").
+// Changing a row here no longer changes the live form — change it in the app (or in area_rows).
 // A row's key is its position (area.1, area.2…). A removed row stays as `null` so the rows after it keep
 // their keys — and old signatures on the removed row are not shown on a new one.
 // A row can also be { label, from, until }: it shows only in the weeks from / until that ISO week
