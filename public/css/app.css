@@ -381,16 +381,32 @@ a.who:hover { background: rgba(255,255,255,.1); }
 .tabs { overflow-x: auto; }
 .tab { white-space: nowrap; }
 
-/* ---------- undo after signing (10 s) ---------- */
-.undo-bar { position: fixed; z-index: 96; inset-inline: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: .7rem;
-  padding: .7rem .8rem .8rem 1rem; background: #157F3D; color: #fff; border-radius: 14px; box-shadow: 0 10px 28px rgba(0,0,0,.25); overflow: hidden; animation: pop .2s ease-out; }
-@media (min-width: 760px) { .undo-bar { inset-inline: auto 24px; bottom: 24px; min-width: 360px; } }
-.undo-bar.out { opacity: 0; transform: translateY(10px); transition: opacity .2s, transform .2s; }
-.undo-bar span { flex: 1; font-weight: 700; }
-.undo-btn { flex: none; border: 2px solid #fff; background: #fff; color: #157F3D; font: inherit; font-weight: 900; border-radius: 10px; padding: .45rem .9rem; cursor: pointer; min-height: 44px; }
-.undo-btn b { display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; margin-inline-start: .3rem; border-radius: 999px; background: #157F3D; color: #fff; font-size: .82rem; }
-.undo-timer { position: absolute; inset-inline: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.75); transform-origin: right; animation-name: undo-shrink; animation-timing-function: linear; animation-fill-mode: forwards; }
-@keyframes undo-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* ---------- signing animation + undo (10 s), right where the officer tapped ---------- */
+.item-row.fresh { background: var(--card) linear-gradient(var(--ok-soft), var(--ok-soft)) no-repeat right / 100% 100%; animation: row-fill .55s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes row-fill { from { background-size: 0% 100%; border-color: var(--line); } to { background-size: 100% 100%; border-color: var(--ok-line); } }
+.item-row.fresh .mark.yes { animation: chk-pop .45s .1s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes chk-pop { from { transform: scale(0); } to { transform: scale(1); } }
+.item-row.fresh .item-st > :not(.mark) { animation: st-in .35s .2s ease-out both; }
+@keyframes st-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+.item-row.back { animation: row-back .35s ease-out both; }
+@keyframes row-back { from { background: var(--ok-soft); } to { background: var(--card); } }
+.undo-inline { display: inline-flex; align-items: center; gap: .45rem; margin-inline-start: auto; border: 0; background: var(--navy-soft); color: var(--navy);
+  font: inherit; font-weight: 900; border-radius: 12px; padding: .3rem .4rem .3rem .75rem; min-height: 44px; cursor: pointer; animation: undo-in .35s .15s cubic-bezier(.2,.9,.25,1.2) both; }
+.undo-inline:hover { background: var(--navy-line); }
+.undo-inline.out, .sign-undo.out .undo-inline { animation: undo-out .3s ease-in forwards; }
+@keyframes undo-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes undo-out { to { opacity: 0; transform: scale(.85); } }
+.undo-ring { position: relative; width: 32px; height: 32px; flex: none; }
+.undo-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.undo-ring circle { fill: none; stroke-width: 3.5; }
+.undo-ring .bg { stroke: var(--navy-line); }
+.undo-ring .fg { stroke: var(--orange); stroke-linecap: round; stroke-dasharray: 88; animation: undo-ring var(--undo-total) linear var(--undo-spent) forwards; }
+@keyframes undo-ring { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 88; } }
+.undo-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: .8rem; }
+.sign-undo { display: flex; align-items: center; justify-content: center; gap: 1rem; flex-wrap: wrap; padding: .6rem 1rem; animation: sign-done .45s cubic-bezier(.2,.8,.2,1) both; }
+.sign-undo .undo-inline { margin: 0; background: #fff; font-size: 1.05rem; }
+@keyframes sign-done { from { background: var(--navy); color: #fff; transform: scale(.98); } to { background: var(--ok-soft); color: var(--ok); transform: none; } }
+@media (prefers-reduced-motion: reduce) { .item-row.fresh, .item-row.fresh *, .undo-inline, .sign-undo, .item-row.back { animation-duration: .01s !important; animation-delay: 0s !important; } .undo-ring .fg { animation-duration: var(--undo-total) !important; animation-delay: var(--undo-spent) !important; } }
 
 /* ---------- print / save as PDF ---------- */
 .print-head { display: none; }
@@ -398,7 +414,7 @@ a.who:hover { background: rgba(255,255,255,.1); }
 @media print {
   @page { size: A4; margin: 12mm; }
   html, body { background: #fff !important; color: #000; }
-  .topbar, .tabs, .round-bar, .co-list, .approve-box, .install-bar, .undo-bar, .toasts, .skip-link, .splash, .no-print, .notice, nav { display: none !important; }
+  .topbar, .tabs, .round-bar, .co-list, .approve-box, .install-bar, .undo-inline, .toasts, .skip-link, .splash, .no-print, .notice, nav { display: none !important; }
   main { padding: 0; max-width: none; }
   .split { display: block; }
   .panel { border: 0; box-shadow: none; padding: 0; }

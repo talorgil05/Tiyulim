@@ -375,15 +375,18 @@ function renderOfficer(areaKey) {
     body = `<p class="muted">התחום <b>${esc(area.label)}</b> לא רלוונטי ל${esc(coName(cur.company))}. אין כאן מה לחתום.</p>`;
   } else {
     const rows = cur.items.map((it) => `
-      <li class="item-row ${it.signed ? 'signed' : ''}">
+      <li class="item-row ${it.signed ? 'signed' : ''} ${rowAnim(cur.company, it)}">
         <span class="item-name">${esc(it.label)}</span>
         ${it.signed
-          ? `<span class="item-st">${yes('חתום')}<span class="role-by">${esc(it.signer_name)} · ${esc(fmtStamp(it.signed_at))}</span></span>`
+          ? `<span class="item-st">${yes('חתום')}<span class="role-by">${esc(it.signer_name)} · ${esc(fmtStamp(it.signed_at))}</span></span>${undoHere(cur.company, it.key, 'row')}`
           : `<button class="btn btn-sm btn-primary item-btn" data-item="${esc(it.key)}" ${open ? '' : 'disabled'}>חתום</button>`}
       </li>`).join('');
     const left = cur.total - cur.signed_count;
     const label = left === cur.total ? 'חתימה על כל השורות' : left === 1 ? 'חתימה על השורה שנשארה' : `חתימה על ${left} השורות שנשארו`;
-    const all = cur.done
+    const allUndo = recent?.all && recent.company === cur.company && undoLeft() > 0;
+    const all = allUndo
+      ? `<div class="btn-sign done sign-undo"><span>✓ ${recent.items.length === 1 ? 'השורה נחתמה' : `${recent.items.length} שורות נחתמו`}</span>${undoButton()}</div>`
+      : cur.done
       ? '<button class="btn-sign done" disabled>חתמתי על הכל ✓</button>'
       : `<button class="btn-sign" data-sign-all ${open ? '' : 'disabled'}>${label}</button>`;
     const dkey = `${area.key}|${cur.company}|${round?.id}`;
@@ -432,13 +435,14 @@ function renderOfficer(areaKey) {
     btn.disabled = true;
     try {
       const r = await api.post('/api/sign', { company: cur.company, ...extra, ...(officerWeek ? { round_id: officerWeek } : {}) });
-      showUndo(cur.company, r.items, r.undo_seconds || 10, okText, officerWeek);
+      startUndo(cur.company, r.items, r.undo_seconds || 10, officerWeek, extra.item === undefined);
       offerInstallBar();
     }
     catch (ex) { toast(ex.message, 'error'); }
     await refresh();
   };
   app.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', () => sign(b, { item: b.dataset.item }, 'נחתם ✓')));
+  wireUndo();
   const dkey = `${area.key}|${cur.company}|${round?.id}`;
   const ta = app.querySelector('#note-text');
   ta?.addEventListener('input', () => { noteDraft = { key: dkey, text: ta.value }; });
@@ -475,11 +479,11 @@ function formView(f, { openRound = false, round = null, edit = false, up = {} } 
     const noteBox = a.note ? noteView(a.note) : '';
     const calls = a.done ? '' : callButtons(a);
     const rows = a.items.map((it) => `
-      <li class="item-row ${it.signed ? 'signed' : 'unsigned'}">
+      <li class="item-row ${it.signed ? 'signed' : 'unsigned'} ${rowAnim(f.company, it)}">
         <span class="item-name">${esc(it.label)}</span>
         <span class="item-st">${it.signed
           ? `${yes(it.by_admin ? 'סומן ע״י המג״ד' : 'חתם')}<span class="role-by">${esc(it.signer_name)} · ${esc(fmtStamp(it.signed_at))}</span>`
-          : no('חסר')}</span>
+          : no('חסר')}</span>${it.signed && officeSign && a.office ? undoHere(f.company, it.key, 'row') : ''}
         ${!edit && officeSign && a.office && !it.signed ? `<button type="button" class="btn btn-sm btn-primary no-print" data-office-sign="${esc(it.key)}">חתום</button>` : ''}
         ${edit && !it.signed ? `<button type="button" class="btn btn-sm no-print" data-mark="${esc(it.key)}">סמן כחתום</button>` : ''}
         ${edit && it.by_admin && f.status !== 'approved' ? `<button type="button" class="btn btn-sm btn-ghost no-print" data-unmark="${esc(it.key)}">בטל סימון</button>` : ''}
@@ -591,10 +595,11 @@ function renderAdmin() {
     b.disabled = true;
     try {
       const r = await api.post('/api/sign', { company: f.company, item: b.dataset.officeSign });
-      showUndo(f.company, r.items, r.undo_seconds || 10, 'נחתם ✓');
+      startUndo(f.company, r.items, r.undo_seconds || 10, null, false);
     } catch (ex) { toast(ex.message, 'error'); }
     await refresh();
   }));
+  wireUndo();
 }
 
 /** Final approval, or cancelling it (any week). */
@@ -713,28 +718,61 @@ async function busyCall(btn, fn, okText, reload) {
 
 
 // ---------- undo a signature (10 seconds) ----------
-let undoBar = null;
-function showUndo(company, items, seconds, okText, roundId = null) {
-  undoBar?.close();
-  if (!items?.length) return toast(okText, 'ok');
-  const el = document.createElement('div');
-  el.className = 'undo-bar';
-  el.setAttribute('role', 'status');
-  el.innerHTML = `<span>${esc(okText)}</span>
-    <button type="button" class="undo-btn">ביטול <b class="undo-n">${seconds}</b></button>
-    <i class="undo-timer" style="animation-duration:${seconds}s"></i>`;
-  document.body.append(el);
-  let left = seconds;
-  const tick = setInterval(() => { left -= 1; const n = el.querySelector('.undo-n'); if (n) n.textContent = left; if (left <= 0) close(); }, 1000);
-  function close() { clearInterval(tick); el.classList.add('out'); setTimeout(() => el.remove(), 250); if (undoBar?.el === el) undoBar = null; }
-  el.querySelector('.undo-btn').addEventListener('click', async (e) => {
-    e.currentTarget.disabled = true;
+// No floating bar: "ביטול" with a shrinking ring shows right where the officer tapped — in the signed row, or in
+// place of the big "sign all" button — so it never covers anything. Survives the live re-renders.
+let recent = null;         // { company, items, roundId, all, start, seconds }
+let fresh = new Set();     // rows that were just signed: their fill animates once
+let undone = new Set();    // rows whose signature was just taken back: they fade back in
+let undoTick = null;
+const undoLeft = () => (recent ? Math.max(0, recent.seconds - (Date.now() - recent.start) / 1000) : 0);
+function startUndo(company, items, seconds, roundId, all) {
+  if (!items?.length) return;
+  recent = { company, items, roundId, all, start: Date.now(), seconds };
+  fresh = new Set(items.map((k) => `${company}|${k}`));
+  clearInterval(undoTick);
+  undoTick = setInterval(() => {
+    const left = undoLeft();
+    document.querySelectorAll('.undo-ring b').forEach((b) => { b.textContent = Math.ceil(left); });
+    if (left <= 0) endUndo();
+  }, 250);
+}
+function endUndo() {
+  clearInterval(undoTick);
+  recent = null;
+  const els = document.querySelectorAll('.undo-inline, .sign-undo');
+  if (!els.length) return;
+  els.forEach((el) => el.classList.add('out'));
+  setTimeout(render, 320);
+}
+/** CSS class for the row's one-time animation. */
+function rowAnim(company, it) {
+  const id = `${company}|${it.key}`;
+  if (it.signed && fresh.has(id)) { fresh.delete(id); return 'fresh'; }
+  if (!it.signed && undone.has(id)) { undone.delete(id); return 'back'; }
+  return '';
+}
+function undoButton() {
+  const left = undoLeft();
+  const spent = recent.seconds - left;
+  return `<button type="button" class="undo-inline" data-undo aria-label="ביטול החתימה (${Math.ceil(left)} שניות)">ביטול
+    <span class="undo-ring" style="--undo-total:${recent.seconds}s;--undo-spent:-${spent.toFixed(2)}s"><svg viewBox="0 0 32 32" aria-hidden="true"><circle class="bg" cx="16" cy="16" r="14"/><circle class="fg" cx="16" cy="16" r="14"/></svg><b>${Math.ceil(left)}</b></span></button>`;
+}
+/** The undo button for one signed row (only for a row signed on its own, a few seconds ago). */
+function undoHere(company, key, _kind) {
+  if (!recent || recent.all || recent.company !== company || !recent.items.includes(key) || undoLeft() <= 0) return '';
+  return undoButton();
+}
+function wireUndo() {
+  app.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
+    if (!recent) return;
+    b.disabled = true;
+    const { company, items, roundId } = recent;
     try {
       const r = await api.post('/api/sign/undo', { company, items, ...(roundId ? { round_id: roundId } : {}) });
       toast(r.removed === 1 ? 'החתימה בוטלה' : `${r.removed} חתימות בוטלו`, 'ok');
+      undone = new Set(items.map((k) => `${company}|${k}`));
     } catch (ex) { toast(ex.message, 'error'); }
-    close();
+    clearInterval(undoTick); recent = null;
     await refresh();
-  });
-  undoBar = { el, close };
+  }));
 }
