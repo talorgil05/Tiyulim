@@ -504,3 +504,19 @@ html[data-theme="dark"] .pdf-overlay { background: rgba(14,21,36,.96); color: #E
 .sign-panel .uploads { margin-top: 1.2rem; text-align: start; }
 
 .view-pick { margin-top: .7rem; padding-top: .6rem; border-top: 1px dashed var(--line); }
+
+/* ---------- loading: grey outlines with a soft shimmer ---------- */
+.sk { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--line) 0%, var(--navy-soft) 50%, var(--line) 100%) 0 0 / 300% 100%; animation: sk-shine 1.4s ease-in-out infinite; }
+@keyframes sk-shine { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+.sk-wrap { animation: sk-in .25s ease-out both; }
+@keyframes sk-in { from { opacity: 0; } }
+.sk-wrap > .sk { margin: 0 0 .6rem; }
+.sk-cos { display: grid; gap: .45rem; align-content: start; }
+.sk-co { display: grid; gap: .45rem; justify-items: center; padding: .8rem .5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+@media (max-width: 760px) { .sk-cos { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: .4rem; } .sk-cos > .sk { grid-column: 1 / -1; } }
+.sk-panel { display: grid; gap: .7rem; justify-items: center; }
+.sk-panel > .sk:nth-child(2) { margin-bottom: .6rem; }
+.sk-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 12px; }
+.sk-card { display: grid; gap: .5rem; padding: .9rem 1rem; margin-bottom: .6rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.sk-row { display: flex; gap: .5rem; }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }

@@ -79,12 +79,12 @@ function tabFromHash() {
   if (isHQ() && /^edit-\d+$/.test(t)) return t;
   return TABS().includes(t) ? t : homeTab();
 }
-window.addEventListener('hashchange', () => { if (!me) return; const t = tabFromHash(); if (t !== tab) { tab = t; show(); } });
+window.addEventListener('hashchange', () => { if (!me) return; const t = tabFromHash(); if (t !== tab) { tab = t; show({ loading: true }); } });
 
 async function enter() {
   selected = null;
   tab = tabFromHash();
-  await show();
+  await show({ loading: true });
   startEvents();
   maybeShowTour(me);
 }
@@ -98,7 +98,8 @@ const ctx = {
 };
 
 /** Draw the current tab (fetching what it needs). */
-async function show() {
+async function show({ loading = false } = {}) {
+  if (loading) skeleton();
   if (me.can_manage_users) pendingCount = (await api.get('/api/users').catch(() => ({ users: [] }))).users.filter((u) => u.kind === 'pending' && u.active).length;
   if (tab === 'profile') return renderProfile(ctx);
   if (tab === 'users') return renderUsers(ctx);
@@ -106,6 +107,22 @@ async function show() {
   if (tab === 'view') return renderView();
   if (tab.startsWith('edit-')) return renderEdit(Number(tab.slice(5)));
   return refresh();
+}
+/**
+ * While a screen loads: grey outlines of what is coming (company cards, rows), with a soft shimmer,
+ * instead of an empty screen. Replaced as soon as the data arrives.
+ */
+function skeleton() {
+  const line = (w, h = 14) => `<i class="sk" style="width:${w};height:${h}px"></i>`;
+  const list = tab === 'users' || tab === 'history';
+  const body = list
+    ? `<div class="sk-wrap">${line('45%', 26)}${line('30%')}${Array.from({ length: 5 }, () => `<div class="sk-card">${line('55%', 16)}${line('35%')}<div class="sk-row">${line('90px', 34)}${line('90px', 34)}</div></div>`).join('')}</div>`
+    : `<div class="split sk-wrap">
+        <div class="sk-cos">${line('40%')}${'<div class="sk-co"><i class="sk" style="width:70%;height:14px"></i><i class="sk" style="width:50%;height:11px"></i></div>'.repeat(me.kind === 'company' ? 0 : 11)}</div>
+        <section class="panel sk-panel">${line('50%', 34)}${line('35%')}${Array.from({ length: 4 }, () => `<div class="sk-item">${line('60%', 15)}${line('70px', 32)}</div>`).join('')}</section>
+      </div>`;
+  shell(`<div aria-hidden="true">${body}</div>`);
+  app.setAttribute('aria-busy', 'true');
 }
 const roleLabel = (k) => meta.roles.find((r) => r.key === k)?.label || k;
 
