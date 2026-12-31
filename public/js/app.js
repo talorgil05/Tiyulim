@@ -284,6 +284,7 @@ function shell(content) {
     <div class="shell">
       <header class="topbar">
         <a class="brand" href="#/round" style="color:inherit;text-decoration:none"><img src="/icons/logo.png" alt=""><span>טופס טיולים</span></a>
+        ${weekPill()}
         <div class="spacer"></div>
         <a class="top-link" href="/help/" aria-label="עזרה">${ICONS.help}<span>עזרה</span></a>
         <a class="who" href="#/profile" title="הפרופיל שלי"><b>${esc(me.full_name)}</b><span>${esc(sub)}</span></a>
@@ -301,6 +302,20 @@ function shell(content) {
 }
 
 /** "שבוע 47" (or "סבב 3" for forms from before the weekly forms). */
+/** "שבוע 53 · נשארו 4 ימים" in the top bar — this week's form closes Sunday at midnight (Israel). */
+function weekPill() {
+  const r = state?.round;
+  if (!r || r.status !== 'open' || !r.ends_on) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const today = Date.UTC(+p.year, +p.month - 1, +p.day);
+  const [y, m, d] = r.ends_on.split('-').map(Number);
+  const days = Math.round((Date.UTC(y, m - 1, d) - today) / 864e5) + 1;   // today counts
+  if (days < 1) return '';
+  const hours = 24 - Number(p.hour);
+  const left = days > 1 ? `נשארו <b>${days} ימים</b>` : `יום אחרון · <b>${hours === 1 ? 'שעה אחרונה' : `עוד ${hours} שעות`}</b>`;
+  return `<span class="week-pill ${days === 1 ? 'last' : ''}" title="הטופס של השבוע נסגר ביום ראשון ב־24:00"><i class="dot"></i>שבוע ${r.week} · ${left}</span>`;
+}
 const weekName = (r) => (r?.week ? `שבוע ${r.week}` : `סבב ${r?.number ?? ''}`);
 const dm = (iso) => { const [, m, d] = iso.split('-'); return `${Number(d)}.${Number(m)}`; };
 const weekDates = (r) => (r?.starts_on ? `${dm(r.starts_on)}–${dm(r.ends_on)}.${r.ends_on.slice(0, 4)}` : '');
@@ -365,6 +380,7 @@ function renderOfficer(areaKey) {
     selected = (companies.find((c) => c.applies && !c.done) || companies.find((c) => c.applies) || companies[0]).company;
   }
   const cur = companies.find((c) => c.company === selected);
+  const allDone = companies.some((c) => c.applies) && companies.every((c) => !c.applies || c.done);
   const list = companies.map((c) => `
     <button class="co ${c.applies ? '' : 'na'}" data-co="${esc(c.company)}" aria-current="${c.company === selected}">
       <span class="co-name">${esc(coName(c.company))}${c.note ? ' <span class="note-badge" title="יש הערה">💬</span>' : ''}</span>
@@ -414,7 +430,7 @@ function renderOfficer(areaKey) {
     ${round && open ? '' : roundBar(round)}
     ${chooser}${lateNote}
     <div class="split">
-      <nav class="co-list" aria-label="פלוגות"><h2>פלוגות${round ? ` · ${esc(weekName(round))}` : ''}</h2>${list}</nav>
+      <nav class="co-list" aria-label="פלוגות">${allDone ? `<div class="all-done">✓ <span>סיימת את כל הפלוגות<small>${esc(area.label)}${round ? ` · ${esc(weekName(round))}` : ''}</small></span></div>` : ''}<h2>פלוגות${round ? ` · ${esc(weekName(round))}` : ''}</h2>${list}</nav>
       <section class="panel sign-panel" aria-live="polite">
         <h1 class="sign-co">${esc(coName(cur.company))}</h1>
         <p class="sign-role">חותם/ת בתור: <b>${esc(area.label)}</b></p>
@@ -440,6 +456,7 @@ function renderOfficer(areaKey) {
     }
     catch (ex) { toast(ex.message, 'error'); }
     await refresh();
+    maybeCelebrate(area.key);
   };
   app.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', () => sign(b, { item: b.dataset.item }, 'נחתם ✓')));
   wireUndo();
@@ -780,8 +797,34 @@ function wireUndo() {
       const r = await api.post('/api/sign/undo', { company, items, ...(roundId ? { round_id: roundId } : {}) });
       toast(r.removed === 1 ? 'החתימה בוטלה' : `${r.removed} חתימות בוטלו`, 'ok');
       undone = new Set(items.map((k) => `${company}|${k}`));
+      Object.keys(localStorage).filter((k) => k.startsWith('all-done|')).forEach((k) => localStorage.removeItem(k));
     } catch (ex) { toast(ex.message, 'error'); }
     clearInterval(undoTick); recent = null;
     await refresh();
   }));
+}
+
+
+// ---------- all companies done: celebrate once per area and week ----------
+function maybeCelebrate(areaKey) {
+  const area = state?.areas?.find((a) => a.key === areaKey);
+  const r = state?.round;
+  if (!area || !r || !area.companies.some((c) => c.applies) || !area.companies.every((c) => !c.applies || c.done)) return;
+  const key = `all-done|${areaKey}|${r.id}`;
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch { /* private mode */ }
+  const colors = ['#F57C00', '#157F3D', '#0B2559', '#5BD08A', '#FFB45C'];
+  const bits = Array.from({ length: 18 }, (_, i) => {
+    const a = (i / 18) * Math.PI * 2, d = 110 + (i % 3) * 30;
+    return `<i class="cel-bit" style="background:${colors[i % colors.length]};--x:${Math.round(Math.cos(a) * d)}px;--y:${Math.round(Math.sin(a) * d)}px;--r:${(i * 47) % 360}deg"></i>`;
+  }).join('');
+  const el = document.createElement('div');
+  el.className = 'celebrate';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="cel-card">${bits}
+    <svg class="cel-ring" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="44"/><path d="M30 49l12 12 24-26"/></svg>
+    <h2>סיימת את כל הפלוגות!</h2><p>${esc(area.label)} · ${esc(weekName(r))}</p></div>`;
+  document.body.append(el);
+  const close = () => { if (el.classList.contains('out')) return; el.classList.add('out'); setTimeout(() => el.remove(), 360); };
+  el.addEventListener('click', close);
+  setTimeout(close, 2800);
 }

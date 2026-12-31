@@ -6,7 +6,7 @@ const W = 1240, H = 1754;          // A4 at 150 dpi
 const M = 70;                       // page margin
 const C = { navy: '#0B2559', blue: '#2F6DB4', orange: '#C25E00', ink: '#1B2433', ink2: '#3D4656', muted: '#667085',
   line: '#D5DBE6', soft: '#F3F6FB', ok: '#157F3D', okSoft: '#E9F6EE', pend: '#8A5A00' };
-const FONT = '"Segoe UI", "Rubik", "Assistant", "Heebo", Arial, sans-serif';
+const FONT = '"Heebo", "Segoe UI", "Rubik", "Assistant", Arial, sans-serif';
 
 let lib = null;
 function loadJsPdf() {
@@ -30,6 +30,7 @@ const dmy = (iso) => { const [y, m, d] = iso.split('-'); return `${Number(d)}.${
  *       signed_count, total, areas_done, areas_total, status, approval }); round: the week; title: e.g. "פלוגה ד".
  */
 export async function downloadFormPdf({ form, round, title, filename }) {
+  await Promise.all([400, 700, 800].map((w) => document.fonts?.load(`${w} 20px Heebo`, 'אבג'))).catch(() => {});
   const [JsPDF, logo] = await Promise.all([loadJsPdf(), loadImg('/icons/logo.png')]);
   const pages = [];
   let cv, ctx, y;

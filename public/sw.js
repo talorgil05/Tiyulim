@@ -4,7 +4,7 @@
 const CACHE = 'tiyulim-v23';
 const SHELL = [
   '/', '/index.html', '/css/app.css', '/js/app.js', '/js/api.js', '/js/util.js', '/js/views.js', '/js/install.js',
-  '/js/onboarding.js', '/js/theme-boot.js', '/icons/logo.png', '/icons/favicon-64.png', '/icons/icon-192.png', '/css/splash.css', '/js/splash-boot.js', '/js/pdf.js', '/js/uploads.js', '/manifest.webmanifest',
+  '/js/onboarding.js', '/js/theme-boot.js', '/icons/logo.png', '/icons/favicon-64.png', '/icons/icon-192.png', '/css/splash.css', '/js/splash-boot.js', '/js/pdf.js', '/js/uploads.js', '/manifest.webmanifest', '/fonts/heebo-hebrew-wght-normal.woff2', '/fonts/heebo-latin-wght-normal.woff2',
 ];
 
 self.addEventListener('install', (e) => {
