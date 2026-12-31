@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { hashPassword, verifyPassword, dummyVerify, newToken, tokenHash, randomPassword, AttemptLimiter } from './auth.js';
-import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, canManageUsers, roleKeysOf, signAreasOf, OFFICER_ROLE_KEYS, OFFICE_AREAS, isHQ, canViewCompany } from './constants.js';
+import { ROLES, ROLE_KEYS, ROLE_LABEL, COMPANIES, KINDS, KIND_LABEL, ITEM, rolesFor, roleApplies, weekNum, itemsIn, canManageUsers, roleKeysOf, signAreasOf, OFFICER_ROLE_KEYS, OFFICE_AREAS, isHQ, canViewCompany } from './constants.js';
 import { normalizeName, isValidName, NAME_TAKEN_MSG } from './names.js';
 import { currentWeek } from './week.js';
 import { registerUploads } from './uploads.js';
@@ -230,10 +230,12 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     const apps = roundId ? await db.all('SELECT * FROM approvals WHERE round_id = ?', roundId) : [];
     const notes = roundId ? await db.all('SELECT * FROM notes WHERE round_id = ?', roundId) : [];
     const contacts = await contactsByArea();
+    const round = roundId ? await db.get('SELECT * FROM rounds WHERE id = ?', roundId) : null;
+    const wk = weekNum(round || currentWeek(clock()));
     return companies.map((c) => {
       const mine = sigs.filter((x) => x.company_key === c);
       const areas = rolesFor(c).map((r) => {
-        const items = r.items.map((it) => {
+        const items = itemsIn(r, wk).map((it) => {
           const s = mine.find((x) => x.item_key === it.key);
           return { key: it.key, label: it.label, signed: !!s, signer_name: s?.signer_name ?? null, signed_at: s?.signed_at ?? null, by_admin: !!s?.by_admin };
         });
@@ -436,11 +438,13 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     }
     if (!mine.includes(role)) throw new HttpError(403, 'אפשר לחתום רק על השורות של התחומים שלך', 'wrong_role');
     if (!roleApplies(role, c)) throw conflict('התחום הזה לא רלוונטי לפלוגה הזו', 'not_relevant');
-    const keys = body.item !== undefined ? [body.item] : ROLES.find((r) => r.key === role).items.map((it) => it.key);
     const signedKeys = [];
     await ensureCurrentRound();
     await db.tx(async (t) => {
       const r = await signableRound(t, body.round_id);
+      const inWeek = itemsIn(ROLES.find((x) => x.key === role), weekNum(r)).map((it) => it.key);
+      if (body.item !== undefined && !inWeek.includes(body.item)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
+      const keys = body.item !== undefined ? [body.item] : inWeek;
       const at = nowIso();
       for (const k of keys) {
         const res = await t.run(`INSERT OR IGNORE INTO signatures (round_id, company_key, item_key, role_key, user_id, signer_name, signed_at)
@@ -511,7 +515,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     await ensureCurrentRound();
     await db.tx(async (t) => {
       const r = await anyRound(t, body.round_id);
-      const needed = rolesFor(c).flatMap((ro) => ro.items.map((it) => it.key));
+      const needed = rolesFor(c).flatMap((ro) => itemsIn(ro, weekNum(r)).map((it) => it.key));
       const have = new Set((await t.all('SELECT item_key FROM signatures WHERE round_id = ? AND company_key = ?', r.id, c)).map((x) => x.item_key));
       const n = needed.filter((k) => have.has(k)).length;
       if (n < needed.length) throw conflict(`חסרות חתימות (${n}/${needed.length}). אי אפשר לאשר עדיין`, 'missing_signatures');
@@ -557,6 +561,7 @@ export async function createHandler({ dbUrl, authToken, setupCode, clock = () =>
     if (!roleApplies(it.role_key, c)) throw conflict('התחום הזה לא רלוונטי לפלוגה הזו', 'not_relevant');
     await db.tx(async (t) => {
       const r = await anyRound(t, params.id);
+      if (!itemsIn(ROLES.find((x) => x.key === it.role_key), weekNum(r)).some((x) => x.key === it.key)) throw conflict('השורה הזו לא קיימת בשבוע הזה', 'not_in_week');
       const res = await t.run(`INSERT OR IGNORE INTO signatures (round_id, company_key, item_key, role_key, user_id, signer_name, signed_at, by_admin)
         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`, r.id, c, it.key, it.role_key, user.id, user.full_name, nowIso());
       if (!res.changes) throw conflict('השורה הזו כבר חתומה', 'already_signed');

@@ -6,9 +6,16 @@ export const HACHSHAM = ['601', '603', '605', '607'];
 
 // A row's key is its position (area.1, area.2…). A removed row stays as `null` so the rows after it keep
 // their keys — and old signatures on the removed row are not shown on a new one.
+// A row can also be { label, from, until }: it shows only in the weeks from / until that ISO week
+// (written yyyyww, e.g. 202701 = week 1 of 2027), so a change "from next week" leaves earlier weeks as they were.
 const area = (key, label, rows, only = null, office = false) => ({
-  key, label, only, office, items: rows.map((r, i) => r && ({ key: `${key}.${i + 1}`, label: r })).filter(Boolean),
+  key, label, only, office,
+  items: rows.map((r, i) => r && { key: `${key}.${i + 1}`, ...(typeof r === 'string' ? { label: r } : r) }).filter(Boolean),
 });
+/** yyyyww of a round (or of { year, week }). */
+export const weekNum = (w) => (w ? (w.iso_year ?? w.year) * 100 + (w.iso_week ?? w.week) : null);
+/** The rows of this area in that week (all rows with no week given). */
+export const itemsIn = (role, wk) => role.items.filter((it) => wk == null || ((!it.from || wk >= it.from) && (!it.until || wk <= it.until)));
 
 export const ROLES = [
   area('mashan_ka', 'משא״ן כ״א', ['שליחת סוגרי שבת', 'ביקורי בית חובה', 'ביקורי כלואים', 'סגירת טפסי טיולים – תנועות כ״א', 'הגשת חוזים וסיכומי ראיונות', 'הגשת תחקירי כ״א']),
@@ -24,15 +31,15 @@ export const ROLES = [
   ]),
   area('machane', 'מחנה', ['ניקיון מרחב אחריות', 'מסדר הופעה ולבוש חיילים', 'מסדר הופעה ולבוש מפקדים', 'תדריך מרותקי שבת', 'ביצוע מסדרי דגל', 'דוח תקלות בינוי']),
   area('rechev', 'רכב', ['מסדר שבועי רכבים', 'וידוא תכנית רכב לשבוע הבא']),
-  area('haspaka', 'הספקה', ['תיאום הובלות שבועיים קדימה', 'רישום שאטלים הלוך וחזור', 'שליחת איש קשר למפקד נסיעה']),
+  area('haspaka', 'הספקה', [{ label: 'תיאום הובלות שבועיים קדימה', until: 202653 } /* moved to קל״ג */, 'רישום שאטלים הלוך וחזור', 'שליחת איש קשר למפקד נסיעה']),
   area('refua', 'רפואה', ['הגשת דוחות שבועיים', 'הזנת מעקבי רפואה', 'זיכוי אקטיק']),
   area('hadracha', 'הדרכה', ['זיכוי כיתות', 'העלאת דרישת כיתות לשבוע הבא', 'וידוא הזנה דוחות מטריציוניים', 'זיכוי ציוד כחול', 'הרשמת חיילים לסביבת חיילים', null /* was: הרשמת סגל לסביבת סגל */, 'ביצוע שיחת יעדים', 'ביצוע שאלונים שבועיים']),
   area('klia', 'קליעה', ['זיכוי ערכת תאורה', 'הגשת מעקבים שבועיים', 'זיכוי עזרי אימון']),
   area('chinuch', 'חינוך', ['הגשת מעקבי חינוך', 'איסוף תמונות שבועיות', 'הגשת תחקירי אירוע ערכי', 'הגעה לימי למידה / שיעורי פרטני']),
-  area('lochama', 'לוחמה', ['הזנת מעקבים', 'זיכוי עזרי אימון']),
+  area('lochama', 'לוחמה', ['הזנת מעקבים', 'זיכוי עזרי אימון', { label: 'עמידה בתוכנית ש.כ מפקדים', from: 202701 }]),
   area('aga', 'א״ג', ['מילוי מעקבים', 'קביעת אימוני השלמה', 'ביצוע אימוני בולטים', 'ביצוע אימוני כסופים', 'ביצוע אימוני בוחן קצין']),
   area('kamag', 'קמ״ג', ['מילוי מעקבים', 'קביעת אימוני השמה']),
-  area('lag', 'קל״ג', ['וידוא תכנית מזון שבועיים קדימה']),
+  area('lag', 'קל״ג', ['וידוא תכנית מזון שבועיים קדימה', { label: 'תיאום הובלות שבועיים קדימה', from: 202701 }]),
   area('mapam', 'מפ״מ', ['וידוא מוכנות לוגי לסופ״ש', 'וידוא חלונות בלאי']),
   area('tikshuv', 'תקשוב', ['ירוק בעיניים צופן וקשר', 'תיאום ציוד קשר שבועיים קדימה']),
   area('kambatz', 'קמב״ץ', ['שצ״ל', 'שליחת אימונים חריגים', 'צירי מסע', 'שליחת שעמ מייל', 'שליחת סד״כ סוגר']),
